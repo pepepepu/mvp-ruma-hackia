@@ -4,7 +4,7 @@ import { getQueueWell } from '../api/ruma'
 import { useApiData } from '../api/useApiData'
 import { bbl, fmt, money, monthShort, pct, share } from '../domain/format'
 import type { DecisionStatus } from '../domain/types'
-import { useRuma } from '../state/useRuma'
+import { useParams, useRuma } from '../state/useRuma'
 import { theme as t } from '../theme/tokens'
 import { Badge } from './Badge'
 import { Card, CardMessage, ChartLegend } from './cards'
@@ -48,6 +48,7 @@ const Meta = styled.div`
 /** Painel do poço selecionado: busca GET /api/v1/queue/wells/{id} e registra as decisões no servidor. */
 export function WellDetail() {
   const { currentId, settings, version, decide, undo } = useRuma()
+  const params = useParams()
   const toast = useToast()
   const [action, setAction] = useState<Action | null>(null)
   const [saving, setSaving] = useState(false)
@@ -100,7 +101,7 @@ export function WellDetail() {
           <MetricTile icon="oil" label="Petróleo" value={bbl(r.petroleum)} unit="bbl/d" hint={change !== null ? `${pct(change)} vs mês anterior` : undefined} trend={change === null ? undefined : change < 0 ? 'down' : 'up'} />
           <MetricTile icon="water" label="Água" value={bbl(r.water)} unit="bbl/d" hint={`BSW ${share(r.bsw)}`} />
           <MetricTile icon="gas" label="Gás" value={fmt(r.gas, r.gas < 10 ? 2 : 1)} unit="mil m³/d" />
-          <MetricTile icon="clock" label="Tempo produzindo" value={fmt(r.hours)} unit="h" hint={`${share(r.uptime)} do mês`} trend={r.uptime < 0.75 ? 'down' : undefined} />
+          <MetricTile icon="clock" label="Tempo produzindo" value={fmt(r.hours)} unit="h" hint={`${share(r.uptime)} do mês`} trend={r.uptime < params.uptimeBarLow / 100 ? 'down' : undefined} />
         </MetricGrid>
       </Section>
 
@@ -125,10 +126,10 @@ export function WellDetail() {
       <Section>
         <h3>Comparado aos vizinhos <small>{r.peers.count} poços de {r.peers.operators} operadoras</small></h3>
         <div className="meters">
-          <Meter label="Tempo produzindo" value={r.uptime} display={share(r.uptime)} reference={r.peers.uptime} referenceLabel={`Mediana da bacia: ${share(r.peers.uptime)}`} tone={r.peers.uptime !== null && r.uptime < r.peers.uptime - 0.2 ? 'amber' : 'primary'} />
-          <Meter label="Água no fluido (BSW)" value={r.bsw} display={share(r.bsw)} reference={r.peers.bsw} referenceLabel={`Mediana da bacia: ${share(r.peers.bsw)}`} tone={r.bsw !== null && r.peers.bsw !== null && r.bsw - r.peers.bsw >= 0.15 ? 'amber' : 'primary'} />
+          <Meter label="Tempo produzindo" value={r.uptime} display={share(r.uptime)} reference={r.peers.uptime} referenceLabel={`Mediana da bacia: ${share(r.peers.uptime)}`} tone={r.peers.uptime !== null && r.uptime < r.peers.uptime - params.uptimeGap / 100 ? 'amber' : 'primary'} />
+          <Meter label="Água no fluido (BSW)" value={r.bsw} display={share(r.bsw)} reference={r.peers.bsw} referenceLabel={`Mediana da bacia: ${share(r.peers.bsw)}`} tone={r.bsw !== null && r.peers.bsw !== null && r.bsw - r.peers.bsw >= params.waterMargin / 100 ? 'amber' : 'primary'} />
           {r.peers.factor !== null && (
-            <Meter label="Variação no mês" value={0.5 + (change ?? 0)} display={change === null ? '—' : pct(change)} reference={0.5 + (r.peers.factor - 1)} referenceLabel={`Vizinhos variaram ${pct(r.peers.factor - 1)}`} tone={change !== null && change < r.peers.factor - 1 - 0.05 ? 'amber' : 'primary'} />
+            <Meter label="Variação no mês" value={0.5 + (change ?? 0)} display={change === null ? '—' : pct(change)} reference={0.5 + (r.peers.factor - 1)} referenceLabel={`Vizinhos variaram ${pct(r.peers.factor - 1)}`} tone={change !== null && change < r.peers.factor - 1 - params.variationGap / 100 ? 'amber' : 'primary'} />
           )}
         </div>
       </Section>

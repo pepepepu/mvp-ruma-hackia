@@ -6,7 +6,10 @@ import type {
   ImportResult,
   NeighborsResponse,
   OperatorSummary,
+  ParametersState,
+  ParameterValues,
   PeriodSummary,
+  QueueImpact,
   QueuePage,
   QueueSummary,
   QueueWellDetail,
@@ -63,3 +66,19 @@ export const uploadImport = (fileName: string, content: ArrayBuffer) =>
   request<ImportResult>('/api/v1/imports', { method: 'POST', params: { fileName }, body: content, contentType: 'text/csv' })
 
 export const deletePeriod = (period: string) => request<void>(`/api/v1/periods/${period}`, { method: 'DELETE' })
+
+export const getParameters = (signal?: AbortSignal) => request<ParametersState>('/api/v1/parameters', { signal })
+
+/** Salva só as chaves enviadas. Vale para toda a equipe na hora. */
+export const saveParameters = (values: Partial<ParameterValues>) =>
+  request<ParametersState>('/api/v1/parameters', { method: 'PUT', json: { values } })
+
+export const resetParameters = () => request<ParametersState>('/api/v1/parameters', { method: 'DELETE' })
+
+/** Impacto dos valores em teste na fila do escopo, sem salvar. */
+export const simulateParameters = (s: Settings, values: Partial<ParameterValues>, signal?: AbortSignal) =>
+  request<{ current: QueueImpact; preview: QueueImpact }>('/api/v1/parameters/simulate', {
+    method: 'POST',
+    json: { operator: s.operator, field: s.field || undefined, values },
+    signal,
+  })

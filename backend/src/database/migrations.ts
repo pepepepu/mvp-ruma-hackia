@@ -81,6 +81,20 @@ const MIGRATIONS: Migration[] = [
       INSERT INTO app_meta (key, value) VALUES ('data_version', '1');
     `,
   },
+  {
+    version: 3,
+    name: 'parâmetros da fila editáveis',
+    sql: `
+      -- Só os parâmetros alterados ficam aqui; os ausentes usam o padrão (modules/parameters/parameters.definitions.ts).
+      CREATE TABLE parameters (
+        key        TEXT PRIMARY KEY,
+        value      TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      -- params_version muda a cada alteração de parâmetro, para recalcular a fila em cache.
+      INSERT INTO app_meta (key, value) VALUES ('params_version', '1');
+    `,
+  },
 ]
 
 export function runMigrations(db: DatabaseSync): number[] {

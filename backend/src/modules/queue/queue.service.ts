@@ -1,12 +1,15 @@
 import type { Database } from '../../database/connection.ts'
-import { readDataVersion } from '../../database/data-version.ts'
+import { readDataVersion, readParamsVersion } from '../../database/data-version.ts'
 import { HttpError } from '../../shared/http-error.ts'
 import { createDecisionsRepository } from '../decisions/decisions.repository.ts'
 import type { Decision } from '../decisions/decisions.types.ts'
+import { createParametersRepository } from '../parameters/parameters.repository.ts'
+import { toEngineParams } from '../parameters/parameters.service.ts'
 import { bswOf, round, uptimeOf } from '../production/production.metrics.ts'
 import { queueCsv } from './queue.csv.ts'
 import { loadDataset } from './queue.dataset.ts'
 import {
+  ALERT_STATES,
   analyze,
   basinPeers,
   fieldsOf,
@@ -16,7 +19,9 @@ import {
   summarizeOperators,
   totalLoss,
   totalOf,
+  type AlertState,
   type Dataset,
+  type EngineParams,
   type RankedWell,
   type Scope,
   type Status,
@@ -40,19 +45,42 @@ const pagination = (total: number, page: number, pageSize: number) => ({
   totalPages: Math.ceil(total / pageSize),
 })
 
+export interface QueueImpact {
+  wells: number
+  byAlert: Record<AlertState, number>
+  loss: number
+  investigateLoss: number
+}
+
+function impactOf(ranked: RankedWell[]): QueueImpact {
+  const byAlert = Object.fromEntries(ALERT_STATES.map((s) => [s, 0])) as Record<AlertState, number>
+  let investigateLoss = 0
+  for (const r of ranked) {
+    byAlert[r.state]++
+    if (r.state === 'Investigar') investigateLoss += r.loss
+  }
+  return { wells: ranked.length, byAlert, loss: totalLoss(ranked), investigateLoss }
+}
+
 /**
  * Serviço da fila. Lê a produção do banco uma vez, guarda em memória e só relê quando a versão dos dados muda
- * (importação ou remoção de mês). Cada fila calculada (operadora + campo) também fica em cache.
+ * (importação ou remoção de mês). Cada fila calculada (operadora + campo) também fica em cache, e todas são
+ * descartadas quando os parâmetros mudam.
  * As decisões são lidas a cada requisição e sobrepostas à fila, porque mudam com frequência e são baratas.
  */
 export function createQueueService(db: Database) {
   const decisionsRepo = createDecisionsRepository(db)
-  let cache: { version: number; dataset: Dataset; queues: Map<string, RankedWell[]> } | null = null
+  const paramsRepo = createParametersRepository(db)
+  let data: { version: number; dataset: Dataset } | null = null
+  let calc: { dataVersion: number; paramsVersion: number; params: EngineParams; queues: Map<string, RankedWell[]> } | null = null
 
   function current() {
-    const version = readDataVersion(db)
-    if (!cache || cache.version !== version) cache = { version, dataset: loadDataset(db), queues: new Map() }
-    return cache
+    const dataVersion = readDataVersion(db)
+    if (!data || data.version !== dataVersion) data = { version: dataVersion, dataset: loadDataset(db) }
+    const paramsVersion = readParamsVersion(db)
+    if (!calc || calc.dataVersion !== dataVersion || calc.paramsVersion !== paramsVersion)
+      calc = { dataVersion, paramsVersion, params: toEngineParams(paramsRepo.read().values), queues: new Map() }
+    return { dataset: data.dataset, params: calc.params, queues: calc.queues }
   }
 
   function rankedFor(scope: Scope): RankedWell[] {
@@ -61,7 +89,7 @@ export function createQueueService(db: Database) {
     let ranked = c.queues.get(key)
     if (!ranked) {
       if (c.queues.size >= MAX_CACHED_QUEUES) c.queues.clear()
-      ranked = analyze(c.dataset, scope)
+      ranked = analyze(c.dataset, scope, c.params)
       c.queues.set(key, ranked)
     }
     return ranked
@@ -254,6 +282,15 @@ export function createQueueService(db: Database) {
           meta: pagination(peers.length, page, pageSize),
         },
       }
+    },
+
+    /**
+     * Compara a fila com os parâmetros salvos e com um conjunto em teste, sem gravar nada.
+     * Conta pelo alerta calculado (as decisões não dependem dos parâmetros).
+     */
+    simulate(q: QueueScopeQuery, draft: EngineParams): { current: QueueImpact; preview: QueueImpact } {
+      const scope = toScope(q)
+      return { current: impactOf(rankedFor(scope)), preview: impactOf(analyze(current().dataset, scope, draft)) }
     },
 
     fields(operator: string) {

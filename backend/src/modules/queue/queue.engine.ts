@@ -1,23 +1,43 @@
 /**
  * Motor da fila de investigação: funções puras, sem banco e sem HTTP.
  *
- * Porte fiel de frontend/src/domain/analysis.ts (mesmas fórmulas, limites e textos). Esta é agora a fonte
- * de verdade da fila: o frontend só exibe o que a API devolve. Regras explicadas em
- * docs/regras-de-negocio.md, seção "Fila de investigação".
+ * Fórmulas portadas do frontend original. Os limites não ficam mais fixos aqui: chegam em `EngineParams`,
+ * montado a partir dos parâmetros editáveis (modules/parameters). Regras explicadas em
+ * docs/regras-de-negocio.md, seções 7 e 10.
  */
 import { bswOf, uptimeOf } from '../production/production.metrics.ts'
 
-export const BARREL_BRL = 517
-export const INVESTIGATE_THRESHOLD = -0.1
-export const OBSERVE_THRESHOLD = -0.035
-export const UPTIME_INVESTIGATE = 0.5
-export const UPTIME_GAP = 0.2
-export const UPTIME_TARGET = 0.95
-export const DOWNTIME_CAP = 3
-export const WATER_MARGIN = 0.15
-export const MIN_PEERS = 3
-/** Dias usados para converter a perda diária em perda mensal (regra do frontend, mantida). */
-export const LOSS_DAYS = 30
+/** Parâmetros já nas unidades do cálculo (frações, fatores). Montado por toEngineParams. */
+export interface EngineParams {
+  /** R$ por barril. */
+  barrelPrice: number
+  /** Dias por mês na perda mensal. */
+  lossDays: number
+  /** Desvio a partir do qual o poço vai para Investigar (negativo: −0,1 = 10% abaixo). */
+  investigateThreshold: number
+  /** Desvio a partir do qual o poço vai para Observar (negativo). */
+  observeThreshold: number
+  /** Fração do mês abaixo da qual, com perda e distância da bacia, o poço vai para Investigar. Piso da meta. */
+  uptimeInvestigate: number
+  /** Distância (fração) abaixo da meta de operação para entrar em alerta. */
+  uptimeGap: number
+  /** Meta de operação quando não há vizinhos. */
+  uptimeTarget: number
+  /** Teto da perda por tempo parado, em múltiplos da produção. */
+  downtimeCap: number
+  /** Margem de BSW (fração) acima da mediana dos vizinhos para o motivo "água". */
+  waterMargin: number
+  /** Mínimo de vizinhos na bacia (senão, estado) e de pares para a variação dos vizinhos. */
+  minPeers: number
+  peerFactorMin: number
+  peerFactorMax: number
+  ownFactorMin: number
+  ownFactorMax: number
+  /** Meses com produção usados na tendência própria. */
+  trendWindow: number
+  /** Tendência própria abaixo deste fator gera o motivo "tendência" (0,97 = queda de 3% ao mês). */
+  trendAlertFactor: number
+}
 
 export interface MonthRecord {
   petroleum: number
@@ -122,7 +142,7 @@ export function median(values: number[]): number | null {
 /** Poço que produziu petróleo em algum mês do banco. Só esses entram na fila e como vizinhos. */
 export const isProducer = (w: AnpWell) => Object.values(w.months).some((m) => m.petroleum > 0)
 
-function peerStats(peers: AnpWell[], period: string, previous: string | null): PeerStats {
+function peerStats(peers: AnpWell[], period: string, previous: string | null, p: EngineParams): PeerStats {
   const active = peers.filter((w) => (w.months[period]?.petroleum ?? 0) > 0)
   const factors = previous
     ? peers
@@ -136,12 +156,12 @@ function peerStats(peers: AnpWell[], period: string, previous: string | null): P
     petroleum: median(active.map((w) => w.months[period]!.petroleum)),
     bsw: median(active.map((w) => bswOf(w.months[period]!.petroleum, w.months[period]!.water)).filter((v): v is number => v !== null)),
     uptime: median(active.map((w) => uptimeOf(w.months[period]!.hours, period))),
-    factor: factors.length >= MIN_PEERS ? clamp(median(factors)!, 0.7, 1.3) : null,
+    factor: factors.length >= p.minPeers ? clamp(median(factors)!, p.peerFactorMin, p.peerFactorMax) : null,
   }
 }
 
 /** Calcula a fila de uma operadora (e, opcionalmente, de um campo), já ordenada. */
-export function analyze(base: Dataset, scope: Scope): RankedWell[] {
+export function analyze(base: Dataset, scope: Scope, p: EngineParams): RankedWell[] {
   const period = base.periods.at(-1)
   if (!period) return []
   const previous = base.periods.length > 1 ? base.periods.at(-2)! : null
@@ -154,8 +174,8 @@ export function analyze(base: Dataset, scope: Scope): RankedWell[] {
     let stats = peerCache.get(key)
     if (!stats) {
       let peers = producers.filter((p) => p.basin === w.basin && p.operator !== w.operator)
-      if (peers.length < MIN_PEERS) peers = producers.filter((p) => p.state === w.state && p.operator !== w.operator)
-      stats = peerStats(peers, period, previous)
+      if (peers.length < p.minPeers) peers = producers.filter((p) => p.state === w.state && p.operator !== w.operator)
+      stats = peerStats(peers, period, previous, p)
       peerCache.set(key, stats)
     }
     return stats
@@ -170,18 +190,18 @@ export function analyze(base: Dataset, scope: Scope): RankedWell[] {
       const uptime = uptimeOf(hours, period)
       const bsw = bswOf(petroleum, water)
       const peers = peersFor(w)
-      const series: SeriesPoint[] = base.periods.map((p) => {
-        const r = w.months[p]
-        return { period: p, petroleum: r ? r.petroleum : null, water: r ? r.water : null, uptime: r ? uptimeOf(r.hours, p) : null }
+      const series: SeriesPoint[] = base.periods.map((per) => {
+        const r = w.months[per]
+        return { period: per, petroleum: r ? r.petroleum : null, water: r ? r.water : null, uptime: r ? uptimeOf(r.hours, per) : null }
       })
       const prev = previous ? (w.months[previous]?.petroleum ?? 0) : null
 
       let ownFactor: number | null = null
       const history = series.slice(0, -1).filter((s) => (s.petroleum ?? 0) > 0)
       if (history.length >= 2) {
-        const span = history.slice(-6)
+        const span = history.slice(-p.trendWindow)
         const steps = base.periods.indexOf(span.at(-1)!.period) - base.periods.indexOf(span[0]!.period)
-        if (steps > 0) ownFactor = clamp(Math.pow(span.at(-1)!.petroleum! / span[0]!.petroleum!, 1 / steps), 0.85, 1.1)
+        if (steps > 0) ownFactor = clamp(Math.pow(span.at(-1)!.petroleum! / span[0]!.petroleum!, 1 / steps), p.ownFactorMin, p.ownFactorMax)
       }
 
       let expected: number | null = null
@@ -191,9 +211,9 @@ export function analyze(base: Dataset, scope: Scope): RankedWell[] {
       }
 
       const dev = expected ? petroleum / expected - 1 : null
-      const target = clamp(peers.uptime ?? UPTIME_TARGET, UPTIME_INVESTIGATE, 1)
-      const downtimeLoss = hours > 0 && uptime < target ? Math.min(petroleum * (target / uptime - 1), petroleum * DOWNTIME_CAP) : 0
-      const lowUptime = hours > 0 && uptime < target - UPTIME_GAP
+      const target = clamp(peers.uptime ?? p.uptimeTarget, p.uptimeInvestigate, 1)
+      const downtimeLoss = hours > 0 && uptime < target ? Math.min(petroleum * (target / uptime - 1), petroleum * p.downtimeCap) : 0
+      const lowUptime = hours > 0 && uptime < target - p.uptimeGap
       const lossBbl = expected !== null ? Math.max(0, expected - petroleum) : downtimeLoss
       const reasons: Reason[] = []
       const stopped = petroleum === 0 && (prev ?? 0) > 0
@@ -203,26 +223,26 @@ export function analyze(base: Dataset, scope: Scope): RankedWell[] {
       if (!stopped && lowUptime)
         reasons.push({
           kind: 'downtime',
-          tone: uptime < UPTIME_INVESTIGATE ? 'amber' : 'primary',
+          tone: uptime < p.uptimeInvestigate ? 'amber' : 'primary',
           text:
             `Produziu ${Math.round(hours)} h no mês (${Math.round(uptime * 100)}% do tempo)` +
             (peers.uptime !== null ? `; os vizinhos da bacia operaram ${Math.round(peers.uptime * 100)}%.` : '.'),
         })
-      if (dev !== null && dev <= OBSERVE_THRESHOLD && !stopped)
+      if (dev !== null && dev <= p.observeThreshold && !stopped)
         reasons.push({
           kind: 'drop',
-          tone: dev <= INVESTIGATE_THRESHOLD ? 'amber' : 'primary',
+          tone: dev <= p.investigateThreshold ? 'amber' : 'primary',
           text: `Produção ${fmt1(Math.abs(dev) * 100)}% abaixo do esperado (${fmt1(expected!)} bbl/dia esperados, ${fmt1(petroleum)} reais).`,
         })
-      if (bsw !== null && peers.bsw !== null && bsw - peers.bsw >= WATER_MARGIN)
+      if (bsw !== null && peers.bsw !== null && bsw - peers.bsw >= p.waterMargin)
         reasons.push({ kind: 'water', tone: 'primary', text: `Água em ${Math.round(bsw * 100)}% do fluido (BSW); a mediana dos vizinhos é ${Math.round(peers.bsw * 100)}%.` })
-      if (ownFactor !== null && ownFactor < 0.97)
+      if (ownFactor !== null && ownFactor < p.trendAlertFactor)
         reasons.push({ kind: 'trend', tone: 'neutral', text: `Tendência própria de queda de ${fmt1((1 - ownFactor) * 100)}% ao mês.` })
 
       const state: AlertState =
-        stopped || (dev !== null && dev <= INVESTIGATE_THRESHOLD) || (lowUptime && uptime < UPTIME_INVESTIGATE && lossBbl > 0)
+        stopped || (dev !== null && dev <= p.investigateThreshold) || (lowUptime && uptime < p.uptimeInvestigate && lossBbl > 0)
           ? 'Investigar'
-          : (dev !== null && dev <= OBSERVE_THRESHOLD) || lowUptime
+          : (dev !== null && dev <= p.observeThreshold) || lowUptime
             ? 'Observar'
             : 'Pode esperar'
 
@@ -241,7 +261,7 @@ export function analyze(base: Dataset, scope: Scope): RankedWell[] {
         ownFactor,
         dev,
         lossBbl,
-        loss: Math.round(lossBbl * LOSS_DAYS * BARREL_BRL),
+        loss: Math.round(lossBbl * p.lossDays * p.barrelPrice),
         state,
         reasons,
         series,

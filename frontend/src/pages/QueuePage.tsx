@@ -4,12 +4,12 @@ import { ReportButton } from '../components/ReportButton'
 import { StatCard, StatGrid } from '../components/cards'
 import { MainScreenTemplate, NoDataState } from '../components/screen'
 import { WellDetail } from '../components/WellDetail'
-import { BARREL_BRL } from '../domain/analysis'
 import { bbl, fmt, monthLabel, moneyShort, share } from '../domain/format'
+import { paramText } from '../domain/parameters'
 import { useRuma } from '../state/useRuma'
 
 export function QueuePage() {
-  const { hasData, status, error, summary, reload, loadedAt, settings, period } = useRuma()
+  const { hasData, status, error, summary, reload, loadedAt, settings, period, parameters } = useRuma()
   const totals = summary?.totals
 
   return (
@@ -43,7 +43,7 @@ export function QueuePage() {
               tone="amber"
             />
             <StatCard label="Petróleo no mês" value={bbl(totals.petroleum, 0)} hint={`bbl/dia · BSW ${share(totals.bsw)}`} icon="oil" />
-            <StatCard label="Perda estimada" value={moneyShort(totals.loss)} hint={`Por mês, a R$ ${BARREL_BRL}/bbl`} icon="trend" />
+            <StatCard label="Perda estimada" value={moneyShort(totals.loss)} hint={parameters ? `Por mês, a ${paramText(parameters, 'barrelPrice')}` : 'Por mês'} icon="trend" />
           </StatGrid>
           <div className="columns" data-reveal>
             <QueuePanel />

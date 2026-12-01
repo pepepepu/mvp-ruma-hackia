@@ -1,6 +1,6 @@
 # Ruma · Backend
 
-API simples em **TypeScript + Express** que guarda a **Produção por Poço da ANP** em um banco **SQLite local**, calcula a **fila de investigação** de cada operadora, guarda as **decisões** da triagem e expõe tudo por HTTP para o frontend (`../frontend`).
+API simples em **TypeScript + Express** que guarda a **Produção por Poço da ANP** em um banco **SQLite local**, calcula a **fila de investigação** de cada operadora com **parâmetros ajustáveis** (limites, preço do barril), guarda as **decisões** da triagem e expõe tudo por HTTP para o frontend (`../frontend`).
 
 Ao subir, o backend:
 
@@ -10,7 +10,7 @@ Ao subir, o backend:
 
 | Documento | Conteúdo |
 |---|---|
-| [docs/regras-de-negocio.md](docs/regras-de-negocio.md) | Glossário, regras de carga, da fila de investigação e das decisões, e observações sobre os dados. **Comece por aqui.** |
+| [docs/regras-de-negocio.md](docs/regras-de-negocio.md) | Glossário, regras de carga, da fila de investigação, das decisões e dos parâmetros (com a tabela de todos eles), e observações sobre os dados. **Comece por aqui.** |
 | [docs/endpoints.md](docs/endpoints.md) | Cada rota, com parâmetros, exemplos reais e erros. |
 | [docs/modelo-de-dados.md](docs/modelo-de-dados.md) | Tabelas, colunas e a correspondência CSV → banco → API. |
 | <http://localhost:3333/docs> | Swagger: documentação interativa, para testar as rotas no navegador. |
@@ -106,6 +106,10 @@ backend/
 │   │   │   ├── queue.csv.ts      exportação em CSV
 │   │   │   └── queue.routes.ts / .schemas.ts / .types.ts
 │   │   ├── decisions/          decisões: repositório, regras de transição (service) e rotas
+│   │   ├── parameters/         parâmetros da fila
+│   │   │   ├── parameters.definitions.ts  fonte única: rótulo, explicação, padrão e faixa de cada parâmetro
+│   │   │   ├── parameters.service.ts      validação, regras entre parâmetros, conversão para o cálculo
+│   │   │   └── parameters.repository.ts / .routes.ts
 │   │   ├── imports/            arquivos importados, envio de CSV e remoção de mês
 │   │   └── health/             /health
 │   ├── docs/openapi.ts         especificação OpenAPI exibida no Swagger
@@ -135,6 +139,7 @@ O caminho de uma requisição: **rota → controller** (valida com zod) **→ se
 
 ## O que vem depois
 
-- Decidir os pontos em aberto da fila ([seção 7.4 das regras](docs/regras-de-negocio.md#74-pontos-em-aberto)): ordem pela perda, preço do barril configurável, decisões que expiram com o mês.
+- Decidir os pontos em aberto da fila ([seção 7.4 das regras](docs/regras-de-negocio.md#74-pontos-em-aberto)): ordem pela perda, poço ausente do arquivo tratado como parado, decisões que expiram com o mês.
+- Histórico de alterações de parâmetros (hoje só a data da última).
 - Autenticação: hoje qualquer pessoa com acesso à API pode decidir, importar e remover meses.
 - Publicar o backend (hoje só roda localmente) e apontar o frontend da Vercel para ele (`VITE_API_URL`).

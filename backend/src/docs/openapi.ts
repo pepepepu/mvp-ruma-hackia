@@ -56,6 +56,7 @@ export const openApiDocument = {
   tags: [
     { name: 'Fila', description: 'Fila de investigação de uma operadora: posição, alerta, perda estimada e motivos de cada poço. É o que o frontend exibe.' },
     { name: 'Decisões', description: 'Visitas marcadas, visitas registradas e alertas descartados. Valem para toda a equipe.' },
+    { name: 'Parâmetros', description: 'Limites, preço do barril e destaques usados no cálculo da fila. Valem para toda a equipe; os padrões são os valores de sempre.' },
     { name: 'Produção', description: 'Registros de produção por poço e mês (o dado carregado dos CSVs).' },
     { name: 'Resumos', description: 'Agregados por mês e por operadora.' },
     { name: 'Carga', description: 'Arquivos da ANP importados para o banco.' },
@@ -297,6 +298,61 @@ export const openApiDocument = {
         summary: 'Campos de uma operadora',
         parameters: [{ ...textFilter('operator', 'Operadora.', 'Petrobras'), required: true }],
         responses: { 200: { description: 'Campos em ordem alfabética.', content: { 'application/json': { example: { data: ['ARARA AZUL', 'LESTE DO URUCU'] } } } } },
+      },
+    },
+    '/api/v1/parameters': {
+      get: {
+        tags: ['Parâmetros'],
+        summary: 'Parâmetros da fila, padrões e definições',
+        description: 'Valores em unidades de gente (10 = 10%, 517 = R$ 517/bbl). `definitions` descreve cada parâmetro (rótulo, explicação, grupo, unidade, faixa) e é usado para montar a tela de Parâmetros.',
+        responses: { 200: { description: 'Parâmetros.', content: { 'application/json': { schema: { $ref: '#/components/schemas/ParametersState' } } } } },
+      },
+      put: {
+        tags: ['Parâmetros'],
+        summary: 'Salva parâmetros alterados',
+        description: 'Envie só as chaves que mudam. A fila é recalculada na hora para toda a equipe. Um valor igual ao padrão remove o ajuste.',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['values'], properties: { values: { type: 'object', additionalProperties: true } } }, example: { values: { investigateDrop: 20, barrelPrice: 600 } } } },
+        },
+        responses: {
+          200: { description: 'Salvo.', content: { 'application/json': { schema: { $ref: '#/components/schemas/ParametersState' } } } },
+          400: errorResponse('Valor inválido. Nada é gravado.', {
+            error: { code: 'VALIDATION_ERROR', message: 'Parâmetros inválidos.', details: [{ param: 'observeDrop', message: 'A queda para observar (12%) precisa ser menor que a queda para investigar (10%).' }] },
+          }),
+        },
+      },
+      delete: {
+        tags: ['Parâmetros'],
+        summary: 'Volta todos os parâmetros ao padrão',
+        responses: { 200: { description: 'Restaurado.', content: { 'application/json': { schema: { $ref: '#/components/schemas/ParametersState' } } } } },
+      },
+    },
+    '/api/v1/parameters/simulate': {
+      post: {
+        tags: ['Parâmetros'],
+        summary: 'Impacto de valores em teste na fila, sem salvar',
+        description: 'Compara a fila com os parâmetros salvos (`current`) e com os valores enviados (`preview`). Conta pelo alerta calculado.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['operator'],
+                properties: { operator: { type: 'string' }, field: { type: 'string' }, values: { type: 'object', additionalProperties: true } },
+              },
+              example: { operator: 'Petrobras', values: { investigateDrop: 20 } },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Impacto.',
+            content: { 'application/json': { schema: { type: 'object', properties: { current: { $ref: '#/components/schemas/QueueImpact' }, preview: { $ref: '#/components/schemas/QueueImpact' } } } } },
+          },
+          400: badRequest,
+        },
       },
     },
     '/api/v1/decisions': {
@@ -686,6 +742,45 @@ export const openApiDocument = {
               meta: { type: 'object', properties: { page: { type: 'integer' }, pageSize: { type: 'integer' }, total: { type: 'integer' }, totalPages: { type: 'integer' } } },
             },
           },
+        },
+      },
+      ParametersState: {
+        type: 'object',
+        properties: {
+          values: { type: 'object', additionalProperties: true, description: 'Valor em uso de cada parâmetro.', example: { investigateDrop: 10, observeDrop: 3.5, barrelPrice: 517, lossDays: 30 } },
+          defaults: { type: 'object', additionalProperties: true, description: 'Valor padrão de cada parâmetro.' },
+          customized: { type: 'array', items: { type: 'string' }, description: 'Chaves diferentes do padrão.' },
+          updatedAt: { type: 'string', format: 'date-time', nullable: true },
+          definitions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                key: { type: 'string', example: 'investigateDrop' },
+                label: { type: 'string', example: 'Queda para investigar' },
+                description: { type: 'string' },
+                group: { type: 'string', enum: ['triage', 'value', 'advanced'] },
+                section: { type: 'string', enum: ['calculation', 'display'], description: 'Só no grupo advanced.' },
+                unit: { type: 'string', enum: ['percent', 'points', 'brl_per_bbl', 'days', 'times', 'wells', 'months', 'factor', 'text'] },
+                type: { type: 'string', enum: ['number', 'text'] },
+                default: { oneOf: [{ type: 'number' }, { type: 'string' }] },
+                min: { type: 'number' },
+                max: { type: 'number' },
+                step: { type: 'number' },
+                integer: { type: 'boolean' },
+                maxLength: { type: 'integer' },
+              },
+            },
+          },
+        },
+      },
+      QueueImpact: {
+        type: 'object',
+        properties: {
+          wells: { type: 'integer' },
+          byAlert: { type: 'object', additionalProperties: { type: 'integer' }, example: { Investigar: 286, Observar: 195, 'Pode esperar': 393 } },
+          loss: { type: 'integer', description: 'Perda total, R$/mês.' },
+          investigateLoss: { type: 'integer', description: 'Perda dos poços em Investigar, R$/mês.' },
         },
       },
       ImportResult: {

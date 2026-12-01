@@ -19,7 +19,7 @@ Só o frontend (com o backend já rodando em outro terminal):
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # prévia do CSV da ANP, cliente da API e ajuda
+npm test           # prévia do CSV da ANP, cliente da API, parâmetros e ajuda
 npm run build      # gera dist/
 ```
 
@@ -35,6 +35,7 @@ Em desenvolvimento, o Vite repassa toda chamada `/api` para `http://localhost:33
 | Vizinhos | `GET /api/v1/wells/{id}/neighbors` (paginado) |
 | Visita marcada, visitado, descartado | `PUT` e `DELETE /api/v1/decisions/{id}`, compartilhadas pela equipe |
 | Meses, importação e remoção | `GET /api/v1/periods`, `POST /api/v1/imports`, `DELETE /api/v1/periods/{mês}` |
+| Parâmetros (limites, preço do barril, destaques das telas, textos da ajuda) | `GET`, `PUT /api/v1/parameters` e `POST /api/v1/parameters/simulate` |
 | Exportar CSV | `GET /api/v1/queue/export.csv` |
 | Operadora e campo escolhidos | Só neste navegador (IndexedDB) |
 
@@ -55,7 +56,7 @@ src/
     useApiData.ts  hook de busca com cancelamento, paginação (usePage) e busca com atraso (useDebounced)
   domain/      lógica pura (sem React)
     anp.ts       leitura do CSV da ANP, para a prévia da importação
-    analysis.ts  parâmetros da fila exibidos no painel "Como a fila é calculada"
+    parameters.ts  formatação dos parâmetros (10 → "10%") e preenchimento dos textos da ajuda
     format.ts    números, moeda e datas em pt-BR
     help.ts      manual de uso da Ajuda (sem IA)
     types.ts     situações, motivos e escolha de operadora
@@ -78,6 +79,17 @@ src/
 ### Paginação e filtros
 
 As tabelas grandes (fila, poços, intervenções, vizinhos) pedem ao servidor só a página visível. Busca, filtro de campo e filtro de situação viram parâmetros da requisição; mudar um filtro volta para a página 1. A busca espera 300 ms sem digitação antes de consultar. Uma requisição antiga que chega atrasada é descartada, então a tela nunca mostra o resultado de um filtro que já mudou. A posição de cada poço (`#`) é sempre a da fila completa, mesmo com filtro.
+
+## Tela de Parâmetros
+
+Em **Análise → Parâmetros**, a equipe ajusta os parâmetros da fila. A tela é montada a partir das definições que a API devolve (`definitions`), então um parâmetro novo no backend aparece aqui sem mudar o frontend.
+
+- **Quem vai para a investigação** e **Valor da perda** ficam abertos; **Avançado** (cálculo e destaques das telas) fica recolhido.
+- Enquanto você digita, a coluna da direita mostra quantos poços da operadora escolhida mudariam de situação e quanto muda a perda (simulação no servidor, sem salvar).
+- "Restaurar padrões" e "usar padrão" só preenchem o formulário; nada muda até clicar em **Salvar**.
+- Ao salvar, a fila é recalculada para toda a equipe, e as telas, os textos da ajuda e o painel "Como a fila é calculada" passam a mostrar os novos valores.
+
+Os limites dos destaques das telas (barra de operação, anel do campo, medidores) também vêm dos parâmetros: o frontend não tem nenhum desses números fixos.
 
 ## Deploy na Vercel
 

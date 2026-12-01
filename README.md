@@ -46,4 +46,8 @@ CSV enviado em "Dados e fontes" ──(POST)─────►  calcula a fila
                                                guarda decisões
 ```
 
-O navegador guarda só a operadora e o campo escolhidos. Produção, fila e decisões ficam no servidor e valem para toda a equipe.
+O navegador guarda só a operadora e o campo escolhidos. Produção, fila, decisões e parâmetros ficam no servidor e valem para toda a equipe.
+
+## Parâmetros da fila
+
+Os limites que definem quem vai para a investigação (hoje 10% de queda para "Investigar", 3,5% para "Observar"), o preço do barril (R$ 517), os dias da perda (30) e os ajustes finos do cálculo **não ficam fixos no código**: a equipe ajusta tudo em **Análise → Parâmetros**, vê o impacto antes de salvar e pode voltar aos padrões a qualquer momento. A lista completa, com o que cada um muda, está na [seção 10 das regras de negócio](backend/docs/regras-de-negocio.md#10-parâmetros-da-fila).

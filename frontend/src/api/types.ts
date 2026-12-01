@@ -194,3 +194,58 @@ export interface ImportResult {
 
 /** Filtros de situação aceitos por GET /api/v1/queue. */
 export type StatusFilter = 'all' | 'priority' | 'decided' | Status
+
+/** Valores dos parâmetros da fila, em unidades de gente (10 = 10%). Espelha parameters.definitions.ts do backend. */
+export interface ParameterValues {
+  investigateDrop: number
+  observeDrop: number
+  uptimeInvestigate: number
+  uptimeGap: number
+  barrelPrice: number
+  lossDays: number
+  barrelPriceNote: string
+  uptimeTarget: number
+  downtimeCap: number
+  waterMargin: number
+  minPeers: number
+  peerFactorMin: number
+  peerFactorMax: number
+  ownFactorMin: number
+  ownFactorMax: number
+  trendWindow: number
+  trendAlert: number
+  uptimeBarLow: number
+  fieldHealthyLow: number
+  variationGap: number
+}
+
+export type ParameterKey = keyof ParameterValues
+export type ParameterUnit = 'percent' | 'points' | 'brl_per_bbl' | 'days' | 'times' | 'wells' | 'months' | 'factor' | 'text'
+
+interface BaseParameterDefinition {
+  key: ParameterKey
+  label: string
+  description: string
+  group: 'triage' | 'value' | 'advanced'
+  section?: 'calculation' | 'display'
+  unit: ParameterUnit
+}
+
+export type ParameterDefinition =
+  | (BaseParameterDefinition & { type: 'number'; default: number; min: number; max: number; step: number; integer?: boolean })
+  | (BaseParameterDefinition & { type: 'text'; default: string; maxLength: number })
+
+export interface ParametersState {
+  values: ParameterValues
+  defaults: ParameterValues
+  definitions: ParameterDefinition[]
+  customized: ParameterKey[]
+  updatedAt: string | null
+}
+
+export interface QueueImpact {
+  wells: number
+  byAlert: Record<AlertState, number>
+  loss: number
+  investigateLoss: number
+}

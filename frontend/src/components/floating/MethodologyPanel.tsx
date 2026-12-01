@@ -1,12 +1,13 @@
+import { useNavigate } from 'react-router-dom'
 import styled from 'styled-components'
-import { BARREL_BRL, DOWNTIME_CAP, INVESTIGATE_THRESHOLD, OBSERVE_THRESHOLD, UPTIME_GAP, UPTIME_INVESTIGATE } from '../../domain/analysis'
-import { fmt } from '../../domain/format'
+import { paramText } from '../../domain/parameters'
+import { useRuma } from '../../state/useRuma'
 import { theme as t } from '../../theme/tokens'
 import { Badge } from '../Badge'
+import { CardMessage } from '../cards'
+import { ActionButton } from '../screen'
 import { Icon, type IconName } from '../Icon'
 import { FloatingPanel } from './FloatingPanel'
-
-const pctLabel = (n: number) => fmt(n * 100, n * 100 % 1 ? 1 : 0) + '%'
 
 const STEPS: { icon: IconName; title: string; text: string; formula: string }[] = [
   { icon: 'data', title: 'Dados da ANP', text: 'Médias diárias de petróleo, água e gás e as horas produzidas de cada poço, mês a mês.', formula: 'Petróleo (bbl/dia) · Tempo de Produção' },
@@ -60,6 +61,15 @@ const Loss = styled.div`
   small { display: block; line-height: 1.45; }
 `
 export function MethodologyPanel({ onClose }: { onClose: () => void }) {
+  const { parameters } = useRuma()
+  const navigate = useNavigate()
+  if (!parameters)
+    return (
+      <FloatingPanel icon="calculator" title="Como a fila é calculada" subtitle="Da produção mensal à posição na fila" onClose={onClose} titleId="panel-method-title">
+        <CardMessage icon="info">Os parâmetros da fila ainda não foram carregados do servidor.</CardMessage>
+      </FloatingPanel>
+    )
+  const p = (key: Parameters<typeof paramText>[1]) => paramText(parameters, key)
   return (
     <FloatingPanel icon="calculator" title="Como a fila é calculada" subtitle="Da produção mensal à posição na fila" onClose={onClose} titleId="panel-method-title">
       <Wrap>
@@ -84,12 +94,12 @@ export function MethodologyPanel({ onClose }: { onClose: () => void }) {
           <Scale>
             <div className="bar" aria-hidden><span /><span /><span /></div>
             <div className="marks" aria-hidden>
-              <span style={{ left: '33.3%' }}>{pctLabel(INVESTIGATE_THRESHOLD)}</span>
-              <span style={{ left: '55.5%' }}>{pctLabel(OBSERVE_THRESHOLD)}</span>
+              <span style={{ left: '33.3%' }}>−{p('investigateDrop')}</span>
+              <span style={{ left: '55.5%' }}>−{p('observeDrop')}</span>
             </div>
             <ul>
-              <li><Badge status="Investigar" /> desvio de {pctLabel(INVESTIGATE_THRESHOLD)} ou pior, parou de produzir ou operou menos de {pctLabel(UPTIME_INVESTIGATE)} do mês</li>
-              <li><Badge status="Observar" /> desvio entre {pctLabel(OBSERVE_THRESHOLD)} e {pctLabel(INVESTIGATE_THRESHOLD)} ou tempo produzindo {Math.round(UPTIME_GAP * 100)} pontos abaixo da bacia</li>
+              <li><Badge status="Investigar" /> produção {p('investigateDrop')} ou mais abaixo do esperado, parou de produzir, ou operou menos de {p('uptimeInvestigate')} do mês ficando {p('uptimeGap')} abaixo da bacia (com perda)</li>
+              <li><Badge status="Observar" /> produção entre {p('observeDrop')} e {p('investigateDrop')} abaixo do esperado, ou tempo produzindo {p('uptimeGap')} abaixo da bacia</li>
               <li><Badge status="Pode esperar" /> dentro do esperado</li>
             </ul>
           </Scale>
@@ -98,9 +108,13 @@ export function MethodologyPanel({ onClose }: { onClose: () => void }) {
         <section data-panel-item>
           <h3>Perda estimada e ordem da fila</h3>
           <Loss>
-            <div className="formula">(esperado − real) <i>×</i> 30 dias <i>×</i> R$ {BARREL_BRL}/bbl</div>
-            <small className="muted">Com um só mês, a diferença vem das horas paradas além do normal da bacia, limitada a {DOWNTIME_CAP}× a produção do mês. A fila vai da maior para a menor perda. R$ {BARREL_BRL}/bbl é a premissa do pitch (Brent US$ 91,49 × R$ 5,65).</small>
+            <div className="formula">(esperado − real) <i>×</i> {p('lossDays')} <i>×</i> {p('barrelPrice')}</div>
+            <small className="muted">Com um só mês, a diferença vem das horas paradas além do normal da bacia, limitada a {p('downtimeCap')} a produção do mês. A fila vai da maior para a menor perda. {parameters.values.barrelPriceNote}</small>
           </Loss>
+        </section>
+
+        <section data-panel-item>
+          <ActionButton icon="sliders" onClick={() => { onClose(); navigate('/parametros') }}>Ajustar parâmetros</ActionButton>
         </section>
       </Wrap>
     </FloatingPanel>

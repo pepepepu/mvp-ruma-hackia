@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BARREL_BRL } from '../domain/analysis'
+import { paramText } from '../domain/parameters'
 import { bbl, fmt, money, monthLabel } from '../domain/format'
 import { useRuma } from '../state/useRuma'
 import { Modal } from './Modal'
@@ -7,7 +7,7 @@ import { ActionButton } from './screen'
 
 export function ReportButton() {
   const [open, setOpen] = useState(false)
-  const { summary, settings } = useRuma()
+  const { summary, settings, parameters } = useRuma()
   if (!summary?.period) return null
   const { totals, topLosses } = summary
   return (
@@ -28,7 +28,11 @@ export function ReportButton() {
             ))}
           </tbody>
         </table>
-        <p className="muted">Perda estimada a R$ {BARREL_BRL} por barril, a partir da diferença para o esperado ou do tempo parado acima do normal da bacia.</p>
+        {parameters && (
+          <p className="muted">
+            Perda estimada a {paramText(parameters, 'barrelPrice')} e {paramText(parameters, 'lossDays')} por mês, a partir da diferença para o esperado ou do tempo parado acima do normal da bacia. {parameters.values.barrelPriceNote}
+          </p>
+        )}
         <ActionButton icon="print" variant="primary" onClick={() => window.print()}>Imprimir ou salvar PDF</ActionButton>
       </Modal>
     </>

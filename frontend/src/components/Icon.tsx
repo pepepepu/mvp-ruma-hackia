@@ -40,6 +40,7 @@ import {
   DropHalfBottomIcon,
   FlameIcon,
   MapPinIcon,
+  SlidersHorizontalIcon,
   SquaresFourIcon,
   WarningCircleIcon,
   type IconWeight,
@@ -89,6 +90,7 @@ const icons = {
   pin: MapPinIcon,
   grid: SquaresFourIcon,
   error: WarningCircleIcon,
+  sliders: SlidersHorizontalIcon,
 } as const
 
 export type IconName = keyof typeof icons

@@ -69,7 +69,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     question: 'O que significa Investigar, Observar e Pode esperar?',
     keywords: ['investigar', 'observar', 'pode esperar', 'situacao', 'status', 'alerta', 'cor', 'significa', 'limite'],
     answer: [
-      'Investigar: produção 10% ou mais abaixo do esperado, poço que parou, ou que operou menos da metade do mês. Observar: entre 3,5% e 10% abaixo, ou tempo produzindo bem abaixo da bacia. Pode esperar: dentro do esperado.',
+      'Investigar: produção {investigateDrop} ou mais abaixo do esperado, poço que parou, ou que operou menos de {uptimeInvestigate} do mês ficando {uptimeGap} abaixo da bacia (com perda). Observar: entre {observeDrop} e {investigateDrop} abaixo, ou tempo produzindo {uptimeGap} abaixo da bacia. Pode esperar: dentro do esperado.',
+      'Esses limites podem ser ajustados pela equipe em Parâmetros.',
       'Depois que você registra uma decisão, a situação passa a ser Visita marcada, Visitado ou Descartado.',
     ],
   },
@@ -78,8 +79,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     question: 'Como a perda estimada é calculada?',
     keywords: ['perda', 'prejuizo', 'reais', 'dinheiro', 'valor', 'barril', 'preco', '517'],
     answer: [
-      'Perda = (esperado − real) × 30 dias × R$ 517 por barril. Com um só mês, a diferença vem das horas paradas além do normal da bacia.',
-      'O preço de R$ 517/bbl vem do pitch (Brent US$ 91,49 × R$ 5,65) e é uma premissa ilustrativa.',
+      'Perda = (esperado − real) × {lossDays} × {barrelPrice}. Com um só mês, a diferença vem das horas paradas além do normal da bacia.',
+      'Sobre o preço: {barrelPriceNote} O preço e os dias podem ser ajustados em Parâmetros.',
     ],
   },
   {
@@ -159,6 +160,16 @@ export const HELP_TOPICS: HelpTopic[] = [
       'BSW é a fração de água no fluido produzido: água ÷ (petróleo + água). Tempo produzindo são as horas que o poço produziu no mês, informadas à ANP, divididas pelas horas do mês.',
       'Os dois são comparados com a mediana dos vizinhos da bacia.',
     ],
+  },
+  {
+    id: 'parameters',
+    question: 'Como ajusto os limites e o preço do barril?',
+    keywords: ['parametro', 'parametros', 'configurar', 'configuracao', 'ajustar', 'calibrar', 'mudar preco', 'mudar limite', 'alterar limite'],
+    answer: [
+      'Em Parâmetros, no menu Análise, a equipe ajusta quem vai para a investigação (hoje {investigateDrop} de queda para Investigar e {observeDrop} para Observar), o preço do barril ({barrelPrice}) e os dias da perda ({lossDays}).',
+      'Antes de salvar, a tela mostra quantos poços mudariam de situação. Ao salvar, a fila é recalculada na hora para todo mundo.',
+    ],
+    action: { kind: 'route', label: 'Abrir Parâmetros', to: '/parametros' },
   },
   {
     id: 'theme',

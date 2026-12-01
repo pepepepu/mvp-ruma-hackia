@@ -4,10 +4,9 @@ import styled from 'styled-components'
 import { getQueue } from '../api/ruma'
 import type { QueueItem, StatusFilter } from '../api/types'
 import { useApiData, useClampPage, useDebounced, usePage } from '../api/useApiData'
-import { OBSERVE_THRESHOLD } from '../domain/analysis'
 import { bbl, money, pct, share } from '../domain/format'
 import { STATUSES } from '../domain/types'
-import { useRuma } from '../state/useRuma'
+import { useParams, useRuma } from '../state/useRuma'
 import { theme as t } from '../theme/tokens'
 import { Badge } from './Badge'
 import { TableCard, type Column } from './cards'
@@ -37,6 +36,7 @@ const Delta = styled.span<{ $down: boolean }>`
 /** Fila paginada no servidor: busca, filtro de campo e de situação viram parâmetros de GET /api/v1/queue. */
 export function QueuePanel({ pageSize = 8 }: { pageSize?: number }) {
   const { settings, fields, version, currentId, select, summary } = useRuma()
+  const params = useParams()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [field, setField] = useState('')
@@ -59,9 +59,9 @@ export function QueuePanel({ pageSize = 8 }: { pageSize?: number }) {
     { id: 'id', header: 'Poço', cell: (r) => <WellCell><b>{r.wellId}</b><small>{r.field}</small></WellCell> },
     { id: 'oil', header: 'Petróleo', align: 'right', cell: (r) => bbl(r.petroleum) },
     multi
-      ? { id: 'dev', header: 'Vs. esperado', align: 'right', cell: (r) => (r.dev === null ? '—' : <Delta $down={r.dev <= OBSERVE_THRESHOLD}>{pct(r.dev)}</Delta>) }
+      ? { id: 'dev', header: 'Vs. esperado', align: 'right', cell: (r) => (r.dev === null ? '—' : <Delta $down={r.dev <= -params.observeDrop / 100}>{pct(r.dev)}</Delta>) }
       : { id: 'bsw', header: 'BSW', align: 'right', cell: (r) => share(r.bsw) },
-    { id: 'up', header: 'Operação', cell: (r) => <Uptime $low={r.uptime < 0.75} style={{ ['--w' as string]: `${r.uptime * 100}%` }}><i />{share(r.uptime)}</Uptime> },
+    { id: 'up', header: 'Operação', cell: (r) => <Uptime $low={r.uptime < params.uptimeBarLow / 100} style={{ ['--w' as string]: `${r.uptime * 100}%` }}><i />{share(r.uptime)}</Uptime> },
     { id: 'loss', header: 'Perda/mês', align: 'right', cell: (r) => (r.loss ? money(r.loss) : '—') },
     { id: 'status', header: 'Situação', cell: (r) => <Badge status={r.status} /> },
   ]

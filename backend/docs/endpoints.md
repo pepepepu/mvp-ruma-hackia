@@ -61,6 +61,10 @@ Todo erro tem o mesmo formato:
 | [`GET /api/v1/decisions`](#decisões) | Todas as decisões. | — |
 | [`PUT /api/v1/decisions/{wellId}`](#decisões) | Registra uma decisão. | Detalhe do poço |
 | [`DELETE /api/v1/decisions/{wellId}`](#decisões) | Reabre o alerta. | Detalhe do poço |
+| [`GET /api/v1/parameters`](#parâmetros-da-fila) | Parâmetros da fila, padrões e definições. | Parâmetros, textos e destaques |
+| [`PUT /api/v1/parameters`](#parâmetros-da-fila) | Salva parâmetros alterados. | Parâmetros |
+| [`DELETE /api/v1/parameters`](#parâmetros-da-fila) | Volta todos ao padrão. | — |
+| [`POST /api/v1/parameters/simulate`](#parâmetros-da-fila) | Impacto de valores em teste, sem salvar. | Parâmetros |
 
 ### Dados da ANP
 
@@ -354,6 +358,85 @@ Reabre o alerta: apaga a decisão e o poço volta à situação calculada. Respo
 ### `GET /api/v1/decisions`
 
 Todas as decisões, da mais recente para a mais antiga: `{ "data": [ ...decisões ] }`. Para ver as decisões de uma operadora com os dados do poço, use `GET /api/v1/queue?operator=…&status=decided`.
+
+---
+
+## Parâmetros da fila
+
+Limites, preço do barril e destaques usados no cálculo da fila. Valem para toda a equipe. Regras em [regras-de-negocio.md, seção 10](regras-de-negocio.md#10-parâmetros-da-fila), com a tabela de todos os parâmetros.
+
+Os valores ficam **em unidades de gente**: `10` = 10%, `517` = R$ 517/bbl, `0.85` = fator 0,85.
+
+### `GET /api/v1/parameters`
+
+```json
+{
+  "values": { "investigateDrop": 10, "observeDrop": 3.5, "barrelPrice": 517, "lossDays": 30, "…": "…" },
+  "defaults": { "investigateDrop": 10, "…": "…" },
+  "customized": [],
+  "updatedAt": null,
+  "definitions": [
+    {
+      "key": "investigateDrop",
+      "label": "Queda para investigar",
+      "description": "Produção este percentual ou mais abaixo do esperado leva o poço para \"Investigar\".",
+      "group": "triage",
+      "unit": "percent",
+      "type": "number",
+      "default": 10, "min": 1, "max": 90, "step": 0.5
+    }
+  ]
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `values` | Valores em uso (salvos ou padrão), um por chave. |
+| `customized` | Chaves com valor diferente do padrão. |
+| `updatedAt` | Última alteração; `null` se tudo está no padrão. |
+| `definitions[]` | Como mostrar cada parâmetro: `label`, `description`, `group` (`triage`, `value`, `advanced`), `section` (`calculation` ou `display`, no grupo avançado), `unit`, `type` (`number` ou `text`), `default`, faixa (`min`, `max`, `step`, `integer`) ou `maxLength`. A tela de Parâmetros é montada a partir desta lista. |
+
+### `PUT /api/v1/parameters`
+
+Salva só as chaves enviadas em `values`. A fila é recalculada na hora para todo mundo. Responde o mesmo formato do `GET`.
+
+```bash
+curl -X PUT "http://localhost:3333/api/v1/parameters" \
+  -H "Content-Type: application/json" \
+  -d '{ "values": { "investigateDrop": 20, "barrelPrice": 600, "barrelPriceNote": "Brent US$ 105 × R$ 5,70 em nov/2026" } }'
+```
+
+| Status | Quando |
+|---|---|
+| 200 | Salvo. |
+| 400 | Valor fora da faixa, decimal num parâmetro inteiro, chave desconhecida, ou regra entre parâmetros quebrada (ex.: queda para observar maior ou igual à de investigar). `details` diz qual parâmetro e por quê. Nada é gravado. |
+
+### `DELETE /api/v1/parameters`
+
+Volta todos os parâmetros ao padrão. Responde o mesmo formato do `GET`.
+
+### `POST /api/v1/parameters/simulate`
+
+Calcula, sem gravar, como ficaria a fila de uma operadora com os valores em teste. Conta pelo **alerta calculado** (as decisões não dependem dos parâmetros). No exemplo, subir a queda para investigar de 10% para 20% tira 66 poços de "Investigar"; a perda total não muda, porque ela vem do esperado, e não do limite.
+
+```bash
+curl -X POST "http://localhost:3333/api/v1/parameters/simulate" \
+  -H "Content-Type: application/json" \
+  -d '{ "operator": "Petrobras", "values": { "investigateDrop": 20 } }'
+```
+
+```json
+{
+  "current": { "wells": 874, "byAlert": { "Investigar": 352, "Observar": 129, "Pode esperar": 393 }, "loss": 87377387, "investigateLoss": 84631302 },
+  "preview": { "wells": 874, "byAlert": { "Investigar": 286, "Observar": 195, "Pode esperar": 393 }, "loss": 87377387, "investigateLoss": 80128297 }
+}
+```
+
+| Campo do corpo | Descrição |
+|---|---|
+| `operator` | Obrigatório. Operadora da fila. |
+| `field` | Opcional. Campo. |
+| `values` | Alterações a testar, como no `PUT`. Mesmas validações (400 se inválidas). |
 
 ---
 

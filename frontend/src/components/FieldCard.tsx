@@ -1,6 +1,7 @@
 import styled, { css } from 'styled-components'
 import type { FieldSummary } from '../api/types'
 import { bbl, fmt, moneyShort, share } from '../domain/format'
+import { useParams } from '../state/useRuma'
 import { theme as t } from '../theme/tokens'
 import { Icon } from './Icon'
 import { Ring, Sparkline } from './viz'
@@ -35,6 +36,7 @@ const Root = styled.button<{ $active: boolean }>`
   .ring small { font-size: 10.5px; color: ${t.color.muted}; }
 `
 export function FieldCard({ summary: s, active, onClick }: { summary: FieldSummary; active?: boolean; onClick?: () => void }) {
+  const params = useParams()
   return (
     <Root type="button" $active={!!active} onClick={onClick} aria-pressed={active} data-card>
       <div className="head">
@@ -53,7 +55,7 @@ export function FieldCard({ summary: s, active, onClick }: { summary: FieldSumma
           <Sparkline values={s.series} label={`Evolução do campo ${s.field}`} />
         ) : (
           <span className="ring" title="Poços sem alerta">
-            <Ring value={s.healthy} size={52} tone={s.healthy < 0.8 ? 'amber' : 'primary'}>{share(s.healthy)}</Ring>
+            <Ring value={s.healthy} size={52} tone={s.healthy < params.fieldHealthyLow / 100 ? 'amber' : 'primary'}>{share(s.healthy)}</Ring>
             <small>sem alerta</small>
           </span>
         )}

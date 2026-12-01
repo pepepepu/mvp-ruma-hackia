@@ -6,6 +6,7 @@ import { openApiDocument } from './docs/openapi.ts'
 import { healthRoutes } from './modules/health/health.routes.ts'
 import { importsRoutes } from './modules/imports/imports.routes.ts'
 import { decisionsRoutes } from './modules/decisions/decisions.routes.ts'
+import { parametersRoutes } from './modules/parameters/parameters.routes.ts'
 import { productionRoutes } from './modules/production/production.routes.ts'
 import { createQueueService } from './modules/queue/queue.service.ts'
 import { queueRoutes } from './modules/queue/queue.routes.ts'
@@ -31,7 +32,8 @@ export function createApp({ db, corsOrigin = '*', logger = defaultLogger }: AppO
 
   app.use(express.json({ limit: '16kb' }))
   app.use(healthRoutes(db))
-  app.use('/api/v1', productionRoutes(db), importsRoutes(db), queueRoutes(createQueueService(db)), decisionsRoutes(db))
+  const queue = createQueueService(db)
+  app.use('/api/v1', productionRoutes(db), importsRoutes(db), queueRoutes(queue), decisionsRoutes(db), parametersRoutes(db, queue))
 
   app.use(notFound)
   app.use(errorHandler(logger))

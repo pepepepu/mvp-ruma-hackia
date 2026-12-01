@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import styled, { css } from 'styled-components'
 import { topicById, type HelpAction } from '../../domain/help'
+import { fillParams } from '../../domain/parameters'
+import { useRuma } from '../../state/useRuma'
 import { theme as t } from '../../theme/tokens'
 import { TextField } from '../forms'
 import { Icon } from '../Icon'
@@ -99,13 +101,15 @@ function ActionLink({ action, onAction }: { action: HelpAction; onAction: HelpCh
 }
 
 function Message({ m, onAction, onPick }: { m: ChatMessage; onAction: HelpChatProps['onAction']; onPick: (id: string) => void }) {
+  // Os textos da ajuda citam os parâmetros como {chave}; aqui entram os valores salvos.
+  const { parameters } = useRuma()
   return (
     <>
       <Bubble $user={m.from === 'user'} data-msg>
         {m.topic ? (
           <>
             <strong>{m.topic.question}</strong>
-            {m.topic.answer.map((p) => <p key={p}>{p}</p>)}
+            {m.topic.answer.map((p) => <p key={p}>{fillParams(p, parameters)}</p>)}
             {m.topic.action && <div className="act"><ActionLink action={m.topic.action} onAction={onAction} /></div>}
           </>
         ) : (

@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { InterventionsPage } from './pages/InterventionsPage'
 import { NeighborsPage } from './pages/NeighborsPage'
+import { ParametersPage } from './pages/ParametersPage'
 import { QueuePage } from './pages/QueuePage'
 import { ReportsPage } from './pages/ReportsPage'
 import { SourcesPage } from './pages/SourcesPage'
@@ -17,6 +18,7 @@ export default function App() {
         <Route path="/intervencoes" element={<InterventionsPage />} />
         <Route path="/relatorios" element={<ReportsPage />} />
         <Route path="/dados" element={<SourcesPage />} />
+        <Route path="/parametros" element={<ParametersPage />} />
         <Route path="*" element={<Navigate to="/fila" replace />} />
       </Route>
     </Routes>

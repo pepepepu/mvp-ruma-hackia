@@ -1,47 +1,17 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { after, before, describe, it } from 'node:test'
+import { DEFAULT_ENGINE_PARAMS } from '../src/modules/parameters/parameters.service.ts'
 import { loadDataset } from '../src/modules/queue/queue.dataset.ts'
 import { analyze, statusOf } from '../src/modules/queue/queue.engine.ts'
-import { decodeFile, parseNumber } from '../src/seed/anp-csv.ts'
 import { importAnpFile } from '../src/seed/importer.ts'
+import { DROP, FIXTURE, shifted, twoMonthsDb } from './support/fixture.ts'
 import { memoryDb, startApp } from './support/helpers.ts'
-
-/** Amostra real da ANP (set/2026), a mesma usada nos testes do frontend. */
-const FIXTURE = readFileSync(new URL('./fixtures/anp-2026-09.csv', import.meta.url))
-const text = decodeFile(FIXTURE)
-const DROP = '7-BA-463D-BA'
-
-/** Copia a amostra para outro mês, dividindo óleo, petróleo e água por factor(poço) e fixando 720 h. */
-function shifted(factor: (id: string) => number, period: string): Uint8Array {
-  const out = text
-    .split('\r\n')
-    .map((line, i) => {
-      if (!i || !line) return line
-      const c = line.split(';')
-      c[7] = period
-      const f = factor(c[2]!)
-      for (const k of [8, 10, 15]) c[k] = String(parseNumber(c[k]) / f).replace('.', ',')
-      c[18] = '720'
-      return c.join(';')
-    })
-    .join('\r\n')
-  return Buffer.from(out, 'latin1')
-}
-
-/** Banco com ago/2026 (o poço DROP produzia mais) e set/2026 (amostra real). */
-function twoMonthsDb() {
-  const db = memoryDb()
-  importAnpFile(db, 'ago.csv', shifted((id) => (id === DROP ? 0.7 : 1), '2026/08'))
-  importAnpFile(db, 'set.csv', FIXTURE)
-  return db
-}
 
 describe('motor da fila (porte do frontend)', () => {
   it('com um mês, prioriza paradas e mede a perda pelo tempo parado', () => {
     const db = memoryDb()
     importAnpFile(db, 'set.csv', FIXTURE)
-    const ranked = analyze(loadDataset(db), { operator: 'Petrobras', field: '' })
+    const ranked = analyze(loadDataset(db), { operator: 'Petrobras', field: '' }, DEFAULT_ENGINE_PARAMS)
     assert.ok(ranked.length > 0)
     assert.ok(ranked.every((r) => r.well.operator === 'Petrobras'))
     assert.ok(ranked.every((r) => r.expected === null))
@@ -51,7 +21,7 @@ describe('motor da fila (porte do frontend)', () => {
   })
 
   it('com dois meses, compara com o esperado e com os vizinhos da bacia', () => {
-    const ranked = analyze(loadDataset(twoMonthsDb()), { operator: 'Petrobras', field: '' })
+    const ranked = analyze(loadDataset(twoMonthsDb()), { operator: 'Petrobras', field: '' }, DEFAULT_ENGINE_PARAMS)
     const w = ranked.find((r) => r.id === DROP)!
     assert.ok(w.previous! > w.petroleum)
     assert.ok(w.dev! < -0.2)

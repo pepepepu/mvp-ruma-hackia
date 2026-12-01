@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { QueueSummary } from '../api/types'
+import type { ParametersState, ParameterValues, QueueSummary } from '../api/types'
 import type { DecisionStatus, Settings } from '../domain/types'
 
 export interface OperatorOption {
@@ -22,6 +22,10 @@ export interface RumaState {
   operators: OperatorOption[]
   fields: string[]
   summary: QueueSummary | null
+  /** Parâmetros da fila (limites, preço do barril, destaques das telas), vindos do servidor. */
+  parameters: ParametersState | null
+  /** Atalho para parameters.values. */
+  params: ParameterValues | null
   /** Mês da fila (o mais recente do banco). */
   period: string | null
   /** Poço escolhido pelo usuário, ou o primeiro da fila. */
@@ -35,6 +39,10 @@ export interface RumaState {
   updateSettings: (s: Partial<Settings>) => Promise<void>
   /** Recarrega operadoras, campos e resumo (botão "Atualizar" e depois de importar ou remover meses). */
   reload: () => Promise<void>
+  /** Salva parâmetros alterados (vale para toda a equipe) e recarrega a fila. Devolve false se o servidor recusar. */
+  saveParameters: (values: Partial<ParameterValues>) => Promise<boolean>
+  /** Volta todos os parâmetros ao padrão e recarrega a fila. */
+  resetParameters: () => Promise<boolean>
 }
 
 export const Ctx = createContext<RumaState | null>(null)

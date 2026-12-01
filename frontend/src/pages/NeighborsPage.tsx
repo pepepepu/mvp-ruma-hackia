@@ -29,7 +29,9 @@ const Compare = styled.div`
 const PAGE_SIZE = 10
 
 export function NeighborsPage() {
-  const { hasData, status, error, currentId, select, reload, loadedAt, settings, version } = useRuma()
+  const { hasData, status, error, currentId, select, reload, loadedAt, settings, version, params } = useRuma()
+  const uptimeGap = (params?.uptimeGap ?? 0) / 100
+  const waterMargin = (params?.waterMargin ?? 0) / 100
   const [page, setPage] = usePage(currentId ?? '')
 
   const options = useApiData(settings.operator ? (signal) => getWellOptions(settings, signal) : null, [settings.operator, settings.field, version])
@@ -74,8 +76,8 @@ export function NeighborsPage() {
                   <div><small>Petróleo do poço</small><b>{bbl(r.petroleum)} bbl/d</b></div>
                   <div><small>Mediana dos vizinhos</small><b>{r.peers.petroleum === null ? '—' : bbl(r.peers.petroleum) + ' bbl/d'}</b></div>
                 </div>
-                <Meter label="Tempo produzindo" value={r.uptime} display={share(r.uptime)} reference={r.peers.uptime} referenceLabel={`Vizinhos: ${share(r.peers.uptime)}`} tone={r.peers.uptime !== null && r.uptime < r.peers.uptime - 0.2 ? 'amber' : 'primary'} />
-                <Meter label="Água no fluido (BSW)" value={r.bsw} display={share(r.bsw)} reference={r.peers.bsw} referenceLabel={`Vizinhos: ${share(r.peers.bsw)}`} tone={r.bsw !== null && r.peers.bsw !== null && r.bsw - r.peers.bsw >= 0.15 ? 'amber' : 'primary'} />
+                <Meter label="Tempo produzindo" value={r.uptime} display={share(r.uptime)} reference={r.peers.uptime} referenceLabel={`Vizinhos: ${share(r.peers.uptime)}`} tone={r.peers.uptime !== null && r.uptime < r.peers.uptime - uptimeGap ? 'amber' : 'primary'} />
+                <Meter label="Água no fluido (BSW)" value={r.bsw} display={share(r.bsw)} reference={r.peers.bsw} referenceLabel={`Vizinhos: ${share(r.peers.bsw)}`} tone={r.bsw !== null && r.peers.bsw !== null && r.bsw - r.peers.bsw >= waterMargin ? 'amber' : 'primary'} />
                 {r.peers.factor !== null && (
                   <Meter label="Variação no mês" value={0.5 + (r.previous ? r.petroleum / r.previous - 1 : 0)} display={r.previous ? pct(r.petroleum / r.previous - 1) : '—'} reference={0.5 + r.peers.factor - 1} referenceLabel={`Vizinhos: ${pct(r.peers.factor - 1)}`} />
                 )}

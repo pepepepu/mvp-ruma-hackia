@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ApiError, errorMessage } from '../api/client'
-import { deleteDecision, getFields, getOperators, getSummary, putDecision } from '../api/ruma'
-import type { QueueSummary } from '../api/types'
+import { deleteDecision, getFields, getOperators, getParameters, getSummary, putDecision, resetParameters, saveParameters } from '../api/ruma'
+import type { ParametersState, QueueSummary } from '../api/types'
 import { useToast } from '../components/toast'
 import type { DecisionStatus, Settings } from '../domain/types'
 import { Ctx, type OperatorOption, type RumaState } from './context'
@@ -53,18 +53,20 @@ export function RumaProvider({ children }: { children: ReactNode }) {
   const [operators, setOperators] = useState<OperatorOption[]>([])
   const [fields, setFields] = useState<string[]>([])
   const [summary, setSummary] = useState<QueueSummary | null>(null)
+  const [parameters, setParameters] = useState<ParametersState | null>(null)
   const [selected, setSelected] = useState('')
   const [version, setVersion] = useState(0)
   const [loadedAt, setLoadedAt] = useState(() => new Date())
 
-  /** Busca operadoras, campos e o resumo da fila para o escopo pedido (corrigindo escolhas que não existem mais). */
+  /** Busca parâmetros, operadoras, campos e o resumo da fila para o escopo pedido (corrigindo escolhas que não existem mais). */
   const load = useCallback(async (wanted: Settings) => {
     try {
-      const ops = (await getOperators()).data
+      const [ops, params] = await Promise.all([getOperators().then((r) => r.data), getParameters()])
       const operator = ops.some((o) => o.operator === wanted.operator) ? wanted.operator : (ops[0]?.operator ?? '')
       const opFields = operator ? (await getFields(operator)).data : []
       const next = { operator, field: wanted.field && opFields.includes(wanted.field) ? wanted.field : '' }
       const sum = operator ? await getSummary(next) : null
+      setParameters(params)
       setOperators(ops.map((o) => ({ name: o.operator, wells: o.wells })))
       setFields(opFields)
       setSettings(next)
@@ -110,6 +112,8 @@ export function RumaProvider({ children }: { children: ReactNode }) {
     operators,
     fields,
     summary,
+    parameters,
+    params: parameters?.values ?? null,
     period: summary?.period ?? null,
     currentId: selected || summary?.firstWellId || null,
     version,
@@ -140,6 +144,27 @@ export function RumaProvider({ children }: { children: ReactNode }) {
       await load({ ...settings, ...s })
     },
     reload: () => load(settings),
+    saveParameters: async (values) => {
+      try {
+        setParameters(await saveParameters(values))
+      } catch (err) {
+        toast.error('Não foi possível salvar os parâmetros', errorMessage(err))
+        return false
+      }
+      // A fila foi recalculada no servidor: resumo, contadores e tabelas buscam de novo.
+      await load(settings)
+      return true
+    },
+    resetParameters: async () => {
+      try {
+        setParameters(await resetParameters())
+      } catch (err) {
+        toast.error('Não foi possível restaurar os parâmetros', errorMessage(err))
+        return false
+      }
+      await load(settings)
+      return true
+    },
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

@@ -63,11 +63,22 @@ Uma linha por poço (chave primária `well_id`).
 | `period` | TEXT ou NULL | Mês da fila quando a decisão foi tomada. |
 | `decided_at` | TEXT | Data e hora (ISO 8601, UTC). |
 
+### `parameters`: parâmetros da fila alterados
+
+Só os parâmetros **diferentes do padrão** (RN-71). Um parâmetro ausente usa o padrão definido em `src/modules/parameters/parameters.definitions.ts`.
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `key` | TEXT | Chave do parâmetro (ex.: `investigateDrop`). Chave primária. |
+| `value` | TEXT | Valor, em unidades de gente (`20` = 20%). Números são guardados como texto e convertidos na leitura. |
+| `updated_at` | TEXT | Quando foi salvo (ISO 8601, UTC). |
+
 ### `app_meta`: valores da aplicação
 
 | Chave | Valor |
 |---|---|
-| `data_version` | Número que sobe a cada importação ou remoção de mês. A API compara com o que tem em cache para saber quando recalcular a fila (RN-59). |
+| `data_version` | Número que sobe a cada importação ou remoção de mês. A API compara com o que tem em cache para saber quando reler a produção e recalcular a fila (RN-59). |
+| `params_version` | Número que sobe a cada alteração de parâmetro. Faz a API recalcular a fila sem reler a produção. |
 
 ### `schema_migrations`: controle de versão do esquema
 
