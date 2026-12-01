@@ -10,7 +10,7 @@ export const Backdrop = styled.div`
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 19;
+    z-index: 40;
     background: rgba(8, 14, 15, 0.55);
     backdrop-filter: blur(3px);
     opacity: 0;
@@ -32,6 +32,7 @@ export const Aside = styled.aside`
   isolation: isolate;
   > *:not([data-glow]) { position: relative; z-index: 1; }
   ${MOBILE} {
+    z-index: 41;
     width: ${S.mobile}px;
   }
 `

@@ -11,7 +11,7 @@ function initialTheme(): ThemeName {
     if (saved === 'light' || saved === 'dark') return saved
   } catch {
   }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  return 'light'
 }
 
 const apply = (t: ThemeName) => document.documentElement.setAttribute('data-theme', t)

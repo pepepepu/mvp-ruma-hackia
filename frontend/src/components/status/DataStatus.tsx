@@ -44,7 +44,7 @@ const Pill = styled(Link)<{ $empty: boolean; $compact: boolean }>`
       padding: 0 11px 0 10px;
       font-size: 12px;
       gap: 7px;
-      max-width: 60vw;
+      max-width: calc(100vw - 150px);
     `}
 `
 const Corner = styled.div.attrs({ className: "dataStatus" })`
@@ -92,7 +92,7 @@ export function DataStatus({ placement = 'corner' }: DataStatusProps) {
             <Icon name="data" size={compact ? 15 : 16} className="" />
             <span className="text">
               {settings.operator}
-              {!compact && <span className="muted"> · {monthShort(period!)} · {(summary?.totals.wells ?? 0).toLocaleString('pt-BR')} poços</span>}
+              <span className="muted"> · {monthShort(period!)} · {(summary?.totals.wells ?? 0).toLocaleString('pt-BR')} poços</span>
             </span>
           </>
         )}
