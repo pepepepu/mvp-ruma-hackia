@@ -33,17 +33,35 @@ export function memoryDb(): Database {
   return openDatabase(':memory:')
 }
 
-/** Sobe o app numa porta livre e devolve uma função get(path) → { status, body }. */
+export interface TestResponse {
+  status: number
+  body: any
+  headers: Headers
+}
+
+/** Sobe o app numa porta livre e devolve funções para chamar a API. */
 export async function startApp(db: Database) {
   const server = createApp({ db, logger: silentLogger }).listen(0)
   await new Promise<void>((resolve) => server.once('listening', () => resolve()))
   const { port } = server.address() as AddressInfo
+
+  async function request(method: string, path: string, init: { json?: unknown; raw?: Uint8Array } = {}): Promise<TestResponse> {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
+      headers: init.json !== undefined ? { 'content-type': 'application/json' } : init.raw ? { 'content-type': 'text/csv' } : {},
+      body: init.json !== undefined ? JSON.stringify(init.json) : init.raw,
+    })
+    const type = res.headers.get('content-type') ?? ''
+    const text = await res.text()
+    return { status: res.status, body: type.includes('json') && text ? JSON.parse(text) : text, headers: res.headers }
+  }
+
   return {
-    async get(path: string): Promise<{ status: number; body: any }> {
-      const res = await fetch(`http://127.0.0.1:${port}${path}`)
-      const type = res.headers.get('content-type') ?? ''
-      return { status: res.status, body: type.includes('json') ? await res.json() : await res.text() }
-    },
+    request,
+    get: (path: string) => request('GET', path),
+    put: (path: string, json: unknown) => request('PUT', path, { json }),
+    del: (path: string) => request('DELETE', path),
+    upload: (path: string, raw: Uint8Array) => request('POST', path, { raw }),
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   }
 }

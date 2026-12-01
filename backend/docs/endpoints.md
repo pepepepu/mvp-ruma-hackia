@@ -11,9 +11,9 @@ As regras citadas como `RN-xx` estão em [regras-de-negocio.md](regras-de-negoci
 |---|---|
 | URL base | `http://localhost:3333` (porta configurável em `PORT`) |
 | Prefixo dos dados | `/api/v1` |
-| Formato | JSON, UTF-8. Só leitura: todas as rotas são `GET`. |
-| Autenticação | Nenhuma (uso local). |
-| CORS | Liberado para qualquer origem por padrão (`CORS_ORIGIN`), então o frontend em `localhost:5173` pode chamar direto. |
+| Formato | JSON, UTF-8. Escrita só em três lugares: decisões (`PUT`/`DELETE`), envio de CSV (`POST`) e remoção de mês (`DELETE`). |
+| Autenticação | Nenhuma (uso local). Qualquer pessoa com acesso à API pode registrar decisões e importar ou remover meses. |
+| CORS | Liberado para qualquer origem por padrão (`CORS_ORIGIN`). Em desenvolvimento o frontend nem precisa dele: o Vite repassa `/api` para o backend. |
 | Meses | `AAAA-MM`, ex.: `2026-10`. Onde indicado, `latest` = mês mais recente do banco. |
 | Volumes | **Médias diárias do mês**: petróleo, óleo, condensado e água em bbl/dia; gás em mil m³/dia; royalties de gás em m³/mês. |
 | Frações | `bsw` e `uptime` vão de 0 a 1 (0,95 = 95%). |
@@ -36,24 +36,324 @@ Todo erro tem o mesmo formato:
 | Status | `code` | Quando |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | Parâmetro com formato inválido, fora do limite ou desconhecido (RN-45). `details` lista **todos** os problemas de uma vez. |
-| 404 | `NOT_FOUND` | Poço inexistente ou rota que não existe. |
+| 400 | `INVALID_JSON` | Corpo da requisição não é JSON válido. |
+| 404 | `NOT_FOUND` | Poço ou mês inexistente, poço fora da fila pedida, ou rota que não existe. |
+| 409 | `CONFLICT` | Decisão não permitida a partir da situação atual (RN-61). |
+| 413 | `PAYLOAD_TOO_LARGE` | CSV maior que 30 MB, ou JSON maior que 16 KB. |
+| 422 | `INVALID_FILE` | O CSV enviado não é a exportação de Produção por Poço da ANP. |
 | 500 | `INTERNAL_ERROR` | Erro inesperado. A mensagem é genérica; o detalhe vai para o log do servidor. |
 
 ---
 
 ## Resumo das rotas
 
+### Fila de investigação (o que o frontend usa)
+
+| Método e rota | Para quê | Tela |
+|---|---|---|
+| [`GET /api/v1/queue`](#get-apiv1queue) | Fila paginada, com busca e filtros. | Fila, Poços, Intervenções |
+| [`GET /api/v1/queue/summary`](#get-apiv1queuesummary) | Totais, resumo por campo e maiores perdas. | Fila, Poços, Relatórios, menu |
+| [`GET /api/v1/queue/wells/{wellId}`](#get-apiv1queuewellswellid) | Detalhe de um poço da fila. | Fila, Vizinhos |
+| [`GET /api/v1/queue/wells`](#get-apiv1queuewells) | Lista leve de todos os poços da fila. | Seletor em Vizinhos |
+| [`GET /api/v1/queue/export.csv`](#get-apiv1queueexportcsv) | Fila completa em CSV. | Botão Exportar |
+| [`GET /api/v1/wells/{wellId}/neighbors`](#get-apiv1wellswellidneighbors) | Vizinhos de outras operadoras, paginados. | Vizinhos |
+| [`GET /api/v1/fields`](#get-apiv1fields) | Campos de uma operadora. | Dados e fontes, filtros |
+| [`GET /api/v1/decisions`](#decisões) | Todas as decisões. | — |
+| [`PUT /api/v1/decisions/{wellId}`](#decisões) | Registra uma decisão. | Detalhe do poço |
+| [`DELETE /api/v1/decisions/{wellId}`](#decisões) | Reabre o alerta. | Detalhe do poço |
+
+### Dados da ANP
+
 | Método e rota | Para quê |
 |---|---|
-| [`GET /api/v1/production`](#get-apiv1production) | **Rota principal.** Produção por poço e mês, com filtros e paginação. |
+| [`GET /api/v1/production`](#get-apiv1production) | Produção por poço e mês, como veio da ANP, com filtros e paginação. |
 | [`GET /api/v1/wells/{wellId}`](#get-apiv1wellswellid) | Histórico mês a mês de um poço. |
-| [`GET /api/v1/periods`](#get-apiv1periods) | Meses disponíveis, com totais. |
-| [`GET /api/v1/operators`](#get-apiv1operators) | Operadoras de um mês, com totais. |
+| [`GET /api/v1/periods`](#get-apiv1periods) | Meses disponíveis, com totais. Usado em Dados e fontes. |
+| [`DELETE /api/v1/periods/{period}`](#delete-apiv1periodsperiod) | Remove um mês do banco. |
+| [`GET /api/v1/operators`](#get-apiv1operators) | Operadoras de um mês, com totais. Usado no seletor de operadora. |
 | [`GET /api/v1/imports`](#get-apiv1imports) | Arquivos CSV que estão no banco. |
+| [`POST /api/v1/imports`](#post-apiv1imports) | Envia um CSV da ANP. |
+
+### Sistema
+
+| Método e rota | Para quê |
+|---|---|
 | [`GET /health`](#get-health) | A API e o banco estão de pé? |
 | `GET /docs` | Swagger UI (documentação interativa). |
 | `GET /openapi.json` | Especificação OpenAPI 3.0 (para gerar clientes ou importar no Postman/Insomnia). |
 | `GET /` | Redireciona para `/docs`. |
+
+---
+
+## `GET /api/v1/queue`
+
+A fila de investigação de uma operadora, **paginada no servidor**. Cada item é um poço no mês da fila, com a posição, o alerta, a perda estimada e os motivos. Regras do cálculo em [regras-de-negocio.md, seção 7](regras-de-negocio.md#7-fila-de-investigação).
+
+Dois tipos de parâmetro, com papéis diferentes:
+
+- **Escopo** (`operator`, `field`): define *qual* fila. Muda quem entra e a numeração.
+- **Filtros** (`status`, `search`, `filterField`): escolhem quais linhas da fila aparecem. **Não mudam a numeração**: o poço 14º continua 14º quando você busca por ele.
+
+| Parâmetro | Tipo | Padrão | Descrição |
+|---|---|---|---|
+| `operator` | texto, **obrigatório** | | Operadora, valor exato (use os nomes de `/api/v1/operators`). |
+| `field` | texto | (todos) | Restringe a fila a um campo (inclui poços em que o campo é secundário). |
+| `status` | `all`, `priority`, `decided` ou uma situação | `all` | `priority` = Investigar + Observar. `decided` = poços com decisão. Situações: `Investigar`, `Observar`, `Pode esperar`, `Visita marcada`, `Visitado`, `Descartado` (já considerando decisões). |
+| `search` | texto | | Procura no código do poço, nome no operador, campo e instalação. Não diferencia maiúsculas nem acentos. |
+| `filterField` | texto | | Só poços cujo **campo principal** é este. |
+| `page` | inteiro ≥ 1 | `1` | |
+| `pageSize` | 1 a 200 | `20` | |
+
+```bash
+# Primeira página da fila da Petrobras
+curl "http://localhost:3333/api/v1/queue?operator=Petrobras"
+
+# Só os prioritários, 8 por página, página 2
+curl "http://localhost:3333/api/v1/queue?operator=Petrobras&status=priority&pageSize=8&page=2"
+
+# Busca, mantendo a posição de cada poço na fila
+curl "http://localhost:3333/api/v1/queue?operator=Petrobras&search=luc"
+```
+
+### Resposta 200 (fila)
+
+```json
+{
+  "data": [
+    {
+      "rank": 1,
+      "wellId": "1-BRSA-769-AM",
+      "wellOperatorName": "1ICB1AM",
+      "operator": "Petrobras",
+      "field": "ARARA AZUL",
+      "fields": ["ARARA AZUL"],
+      "basin": "Solimões",
+      "state": "Amazonas",
+      "installation": "Polo Arara",
+      "api": 49.2,
+      "period": "2026-10",
+      "petroleum": 1060.6632,
+      "water": 22.847,
+      "gas": 426.6452,
+      "hours": 744,
+      "uptime": 1,
+      "bsw": 0.021086,
+      "previous": 1259.19,
+      "expected": 1457.497317,
+      "dev": -0.272271,
+      "lossBbl": 396.834117,
+      "loss": 6154897,
+      "alert": "Investigar",
+      "status": "Investigar",
+      "decision": null,
+      "reasons": [
+        { "kind": "drop", "tone": "amber", "text": "Produção 27,2% abaixo do esperado (1.457,5 bbl/dia esperados, 1.060,7 reais)." }
+      ]
+    }
+  ],
+  "meta": {
+    "operator": "Petrobras", "field": "", "period": "2026-10", "previousPeriod": "2026-09",
+    "periods": ["2025-11", "…", "2026-10"],
+    "page": 1, "pageSize": 1, "total": 874, "totalPages": 874
+  }
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `rank` | Posição na fila completa (1 = maior perda). |
+| `previous` | Petróleo do mês anterior (bbl/dia); `null` com um só mês no banco. |
+| `expected` | Petróleo esperado (RN-53); `null` sem mês anterior com produção. |
+| `dev` | Desvio: real ÷ esperado − 1. |
+| `lossBbl` / `loss` | Perda estimada em bbl/dia e em R$/mês (RN-55). |
+| `alert` | Alerta calculado (RN-56). |
+| `status` | O que a tela mostra: a decisão, se houver; senão, o alerta. |
+| `decision` | A decisão registrada (`status`, `note`, `period`, `decidedAt`) ou `null`. |
+| `reasons` | Motivos (RN-57). `tone`: `amber` = grave, `primary` = atenção, `neutral` = informativo. |
+| `meta.previousPeriod` | Mês usado para o esperado; `null` com um mês só. |
+
+Uma operadora que não existe devolve a fila vazia (`total: 0`), e não erro.
+
+---
+
+## `GET /api/v1/queue/summary`
+
+Totais da fila, resumo por campo e as maiores perdas. Mesmo escopo de `/queue` (`operator` obrigatório, `field` opcional).
+
+```bash
+curl "http://localhost:3333/api/v1/queue/summary?operator=Petrobras"
+```
+
+```json
+{
+  "operator": "Petrobras",
+  "field": "",
+  "period": "2026-10",
+  "previousPeriod": "2026-09",
+  "periods": ["2025-11", "…", "2026-10"],
+  "totals": {
+    "wells": 874,
+    "producing": 719,
+    "petroleum": 19910.0196,
+    "water": 343346.495,
+    "gas": 13159.9661,
+    "bsw": 0.94519,
+    "loss": 87377387,
+    "investigateLoss": 84631302,
+    "decided": 0,
+    "alerts": 481,
+    "byStatus": { "Investigar": 352, "Observar": 129, "Pode esperar": 393, "Visita marcada": 0, "Visitado": 0, "Descartado": 0 }
+  },
+  "fields": [
+    {
+      "field": "LESTE DO URUCU", "wells": 32, "producing": 28, "petroleum": 4402.9754, "water": 11146.5401,
+      "bsw": 0.716842, "uptime": 1, "investigate": 23, "healthy": 0.25, "loss": 23992349,
+      "series": [4724.714, 4579.2885, "…", 4402.9754]
+    }
+  ],
+  "topLosses": ["(até 10 itens no formato de /queue)"],
+  "firstWellId": "1-BRSA-769-AM"
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `totals.byStatus` | Quantos poços em cada situação, já considerando as decisões. A soma é `wells`. |
+| `totals.investigateLoss` | Perda (R$/mês) dos poços em "Investigar". |
+| `totals.alerts` | Poços cuja situação não é "Pode esperar". |
+| `fields[].series` | Petróleo do campo em cada mês do banco (minigráfico dos cartões). |
+| `fields[].healthy` | Fração de poços com alerta "Pode esperar". |
+| `topLosses` | Até 10 poços com perda > 0, na ordem da fila. |
+| `firstWellId` | Primeiro da fila; o frontend o seleciona por padrão. |
+
+---
+
+## `GET /api/v1/queue/wells/{wellId}`
+
+Detalhe de um poço **dentro de uma fila** (`operator` obrigatório, `field` opcional): tudo de `/queue` mais a série mensal, as estatísticas dos vizinhos usadas no cálculo, a tendência própria e o tamanho da fila.
+
+```bash
+curl "http://localhost:3333/api/v1/queue/wells/1-BRSA-769-AM?operator=Petrobras"
+```
+
+Campos além dos de `/queue`:
+
+| Campo | Significado |
+|---|---|
+| `series[]` | `{ period, petroleum, water, uptime }` de cada mês do banco; `null` nos meses em que o poço não aparece. |
+| `peers` | `{ count, operators, petroleum, bsw, uptime, factor }`: vizinhos (RN-51). `factor` é a variação mediana do mês. |
+| `ownFactor` | Tendência própria mensal (RN-52), ou `null`. |
+| `contract`, `stream`, `installationType` | Cadastro da ANP. |
+| `queueSize` | Quantos poços a fila tem. |
+
+`404` se o poço não estiver nessa fila (outra operadora ou fora do campo pedido).
+
+---
+
+## `GET /api/v1/queue/wells`
+
+Todos os poços da fila, só com código, campo e posição. Serve para preencher seletores sem paginar (a maior fila, da 3R Potiguar, tem cerca de 2,8 mil poços e 180 KB).
+
+```json
+{ "data": [{ "wellId": "1-BRSA-769-AM", "field": "ARARA AZUL", "rank": 1 }] }
+```
+
+---
+
+## `GET /api/v1/queue/export.csv`
+
+A fila completa (`operator` obrigatório, `field` opcional) em CSV: colunas da ANP mais posição, BSW, tempo produzindo, esperado, desvio, perda, situação, motivos e observação. Separado por ponto e vírgula, com vírgula decimal, em UTF-8 com BOM (abre direto no Excel). Vem como anexo, com o nome `ruma-fila-<operadora>-<mês>.csv`.
+
+```bash
+curl -OJ "http://localhost:3333/api/v1/queue/export.csv?operator=Petrobras"
+```
+
+---
+
+## `GET /api/v1/wells/{wellId}/neighbors`
+
+Vizinhos de um poço de **qualquer** operadora: as operadoras da mesma bacia e os poços de outras operadoras produzindo no mês da fila, do mais parecido em produção ao menos.
+
+| Parâmetro | Tipo | Padrão |
+|---|---|---|
+| `page` | inteiro ≥ 1 | `1` |
+| `pageSize` | 1 a 200 | `10` |
+
+```bash
+curl "http://localhost:3333/api/v1/wells/7-BA-463D-BA/neighbors?pageSize=2"
+```
+
+```json
+{
+  "wellId": "7-BA-463D-BA",
+  "operator": "Petrobras",
+  "basin": "Recôncavo",
+  "period": "2026-10",
+  "previousPeriod": "2026-09",
+  "operators": [
+    { "operator": "Petrobras", "wells": 654, "petroleum": 10824.0449, "perWell": 11.346, "bsw": 0.967368, "uptime": 0.922715 },
+    { "operator": "PetroRecôncavo", "wells": 259, "petroleum": 3774.4563, "perWell": 10.0919, "bsw": 0.899405, "uptime": 0.991935 }
+  ],
+  "peers": {
+    "data": [
+      { "wellId": "7-MG-327-BA", "operator": "PetroRecôncavo", "field": "MIRANGA", "petroleum": 10.8964, "bsw": 0.989472, "uptime": 0.997312, "change": -0.123774 },
+      { "wellId": "7-RO-93-BA", "operator": "PetroRecôncavo", "field": "REMANSO", "petroleum": 10.9039, "bsw": 0.387796, "uptime": 0.995968, "change": -0.063295 }
+    ],
+    "meta": { "page": 1, "pageSize": 2, "total": 442, "totalPages": 221 }
+  }
+}
+```
+
+`operators` traz **todas** as operadoras da bacia, inclusive a do poço, com medianas por poço (`perWell`, `bsw`, `uptime`). `peers` só traz poços de outras operadoras, e só da mesma bacia: diferente das estatísticas de `peers` no detalhe do poço, que usam o estado quando a bacia tem menos de 3 poços comparáveis (RN-51). Por isso uma bacia com uma só operadora (ex.: Solimões) mostra lista vazia aqui.
+
+---
+
+## `GET /api/v1/fields`
+
+Campos de uma operadora (pelo campo principal de cada poço), em ordem alfabética. Parâmetro obrigatório: `operator`.
+
+```json
+{ "data": ["ARARA AZUL", "BURACICA", "LESTE DO URUCU"] }
+```
+
+---
+
+## Decisões
+
+Regras completas em [regras-de-negocio.md, seção 8](regras-de-negocio.md#8-decisões).
+
+### `PUT /api/v1/decisions/{wellId}`
+
+```bash
+curl -X PUT "http://localhost:3333/api/v1/decisions/4-LUC-3-AM" \
+  -H "Content-Type: application/json" \
+  -d '{ "status": "Visita marcada", "note": "Equipe do Polo Urucu na quinta." }'
+```
+
+| Campo do corpo | Obrigatório | Descrição |
+|---|---|---|
+| `status` | sim | `Visita marcada`, `Visitado` ou `Descartado`. |
+| `note` | para `Visitado` e `Descartado` | Até 500 caracteres. |
+
+Resposta 200:
+
+```json
+{ "wellId": "4-LUC-3-AM", "status": "Visita marcada", "note": "Equipe do Polo Urucu na quinta.", "period": "2026-10", "decidedAt": "2026-12-01T13:22:41.512Z" }
+```
+
+| Status | Quando |
+|---|---|
+| 400 | `status` inválido, observação faltando ou longa demais. |
+| 404 | O poço não existe no banco. |
+| 409 | Transição não permitida: já há decisão (reabra antes), ou `Visitado` sem `Visita marcada`. |
+
+### `DELETE /api/v1/decisions/{wellId}`
+
+Reabre o alerta: apaga a decisão e o poço volta à situação calculada. Responde `204` sempre, mesmo se não havia decisão.
+
+### `GET /api/v1/decisions`
+
+Todas as decisões, da mais recente para a mais antiga: `{ "data": [ ...decisões ] }`. Para ver as decisões de uma operadora com os dados do poço, use `GET /api/v1/queue?operator=…&status=decided`.
 
 ---
 
@@ -254,7 +554,7 @@ curl "http://localhost:3333/api/v1/periods"
 
 | Campo | Significado |
 |---|---|
-| `wells` | Poços listados pela ANP no mês. **Cuidado:** nov e dez/2025 listam ~2 mil poços fechados a mais (ver [observações](regras-de-negocio.md#8-observações-sobre-os-dados-atuais)). |
+| `wells` | Poços listados pela ANP no mês. **Cuidado:** nov e dez/2025 listam ~2 mil poços fechados a mais (ver [observações](regras-de-negocio.md#9-observações-sobre-os-dados-atuais)). |
 | `producingWells` | Poços com petróleo > 0. Use este campo para comparar meses. |
 | `petroleum`, `water`, `gasTotal` | Soma das médias diárias dos poços (RN-32). |
 | `bsw` | BSW do total do mês. |
@@ -326,6 +626,40 @@ curl "http://localhost:3333/api/v1/imports"
 
 ---
 
+## `POST /api/v1/imports`
+
+Envia um CSV da ANP para o banco. O **corpo é o conteúdo do arquivo**, sem edição (até 30 MB), com `Content-Type: text/csv` ou `application/octet-stream`. Segue as mesmas regras da carga inicial (RN-11 a RN-17), e a fila é recalculada na próxima consulta.
+
+| Parâmetro | Descrição |
+|---|---|
+| `fileName` (query) | Nome do arquivo, só para registro. Sem pastas. Padrão: `upload.csv`. |
+
+```bash
+curl -X POST --data-binary @dadosPublicosPocos/2026_10_producao_Terra.csv \
+  -H "Content-Type: text/csv" \
+  "http://localhost:3333/api/v1/imports?fileName=2026_10_producao_Terra.csv"
+```
+
+```json
+{ "file": "2026_10_producao_Terra.csv", "status": "imported", "periods": ["2026-10"], "replacedPeriods": ["2026-10"], "rows": 6438, "records": 6285 }
+```
+
+| Status | Quando |
+|---|---|
+| 201 | Importado (`status: imported`). `replacedPeriods` lista os meses substituídos. |
+| 200 | Ignorado: conteúdo idêntico a um arquivo já importado (`status: skipped`, com `reason`). |
+| 400 | Corpo vazio ou `fileName` inválido. |
+| 413 | Arquivo maior que 30 MB. |
+| 422 | Não é a exportação de Produção por Poço da ANP (a mensagem diz quais colunas faltam). |
+
+---
+
+## `DELETE /api/v1/periods/{period}`
+
+Remove um mês inteiro (`AAAA-MM`) do banco e recalcula a fila. Responde `204`, ou `404` se o mês não existe. **Atenção (RN-19):** se a planilha do mês continuar em `dadosPublicosPocos/`, o mês volta na próxima vez que o backend subir.
+
+---
+
 ## `GET /health`
 
 Confirma que a API responde e que o banco pode ser lido. Útil para monitoramento e para saber se a carga terminou.
@@ -349,7 +683,8 @@ Se o banco estiver inacessível, responde `500 INTERNAL_ERROR`.
 ## Como mudar ou criar uma rota
 
 1. Valide a entrada com zod em `src/modules/<módulo>/<módulo>.schemas.ts`.
-2. Escreva o SQL no repositório (`*.repository.ts`). Os controllers não têm SQL.
+2. Escreva o SQL no repositório (`*.repository.ts`) e as regras no serviço (`*.service.ts`). As rotas e os controllers não têm SQL nem regra de negócio.
 3. Registre a rota em `*.routes.ts` e, se for um módulo novo, monte-o em `src/app.ts`.
 4. Atualize **`src/docs/openapi.ts`** (Swagger) **e este arquivo**.
-5. Cubra a rota em `tests/api.ts` e rode `npm test`.
+5. Se o frontend for usar a rota, acrescente o tipo em `frontend/src/api/types.ts` e a função em `frontend/src/api/ruma.ts`.
+6. Cubra a rota em `tests/` e rode `npm test`.

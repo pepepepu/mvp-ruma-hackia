@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { transaction, type Database } from '../database/connection.ts'
+import { bumpDataVersion } from '../database/data-version.ts'
 import type { Logger } from '../shared/logger.ts'
 import { decodeFile, parseAnpCsv } from './anp-csv.ts'
 
@@ -34,15 +35,22 @@ const INSERT_PRODUCTION = `
  *
  * Regras (docs/regras-de-negocio.md, seção "Carga dos dados"):
  * 1. Arquivo com o mesmo conteúdo (SHA-256) de um já importado é ignorado: a carga pode rodar a cada inicialização.
+ *    Vale também para um arquivo já substituído por uma versão mais nova, que assim não volta a valer.
  * 2. Os meses do arquivo substituem por completo os mesmos meses já gravados.
- * 3. Arquivos de origem que ficarem sem nenhum registro são apagados.
+ * 3. Arquivos de origem que ficarem sem nenhum registro são marcados como substituídos (superseded_at).
  */
 export function importAnpFile(db: Database, fileName: string, content: Uint8Array, now = new Date()): ImportResult {
   const sha256 = createHash('sha256').update(content).digest('hex')
   const base: ImportResult = { file: fileName, status: 'skipped', periods: [], replacedPeriods: [], rows: 0, records: 0 }
 
-  const existing = db.prepare('SELECT file_name FROM source_files WHERE sha256 = ?').get(sha256)
-  if (existing) return { ...base, reason: `Conteúdo idêntico já importado (${String(existing.file_name)}).` }
+  const existing = db.prepare('SELECT file_name, superseded_at FROM source_files WHERE sha256 = ?').get(sha256)
+  if (existing)
+    return {
+      ...base,
+      reason: existing.superseded_at
+        ? `Conteúdo idêntico a ${String(existing.file_name)}, que já foi substituído por uma versão mais nova.`
+        : `Conteúdo idêntico já importado (${String(existing.file_name)}).`,
+    }
 
   let parsed
   try {
@@ -73,7 +81,11 @@ export function importAnpFile(db: Database, fileName: string, content: Uint8Arra
       )
     }
 
-    db.exec('DELETE FROM source_files WHERE id NOT IN (SELECT DISTINCT source_file_id FROM well_production)')
+    db.prepare(
+      `UPDATE source_files SET superseded_at = ?
+       WHERE superseded_at IS NULL AND id NOT IN (SELECT DISTINCT source_file_id FROM well_production)`,
+    ).run(now.toISOString())
+    bumpDataVersion(db)
 
     return {
       ...base,
@@ -84,6 +96,25 @@ export function importAnpFile(db: Database, fileName: string, content: Uint8Arra
       records: parsed.records.length,
       reason: parsed.skippedRows ? `${parsed.skippedRows} linha(s) sem poço ou período foram ignoradas.` : undefined,
     }
+  })
+}
+
+/**
+ * Remove um mês inteiro do banco. Devolve quantos registros saíram (0 se o mês não existia).
+ * O registro do arquivo de origem também sai quando ele fica sem dados, para que o mesmo arquivo
+ * possa ser importado de novo. Por isso, um mês cuja planilha continua em dadosPublicosPocos/
+ * volta na próxima carga (RN-19).
+ */
+export function removePeriod(db: Database, period: string): number {
+  return transaction(db, () => {
+    const { changes } = db.prepare('DELETE FROM well_production WHERE period = ?').run(period)
+    if (!changes) return 0
+    db.exec(
+      `DELETE FROM source_files
+       WHERE superseded_at IS NULL AND id NOT IN (SELECT DISTINCT source_file_id FROM well_production)`,
+    )
+    bumpDataVersion(db)
+    return Number(changes)
   })
 }
 

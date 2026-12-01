@@ -19,6 +19,7 @@ export function createImportsRepository(db: Database) {
                 (SELECT COUNT(*) FROM well_production wp WHERE wp.source_file_id = sf.id)                      AS records,
                 (SELECT json_group_array(DISTINCT wp.period) FROM well_production wp WHERE wp.source_file_id = sf.id) AS periods
          FROM source_files sf
+         WHERE sf.superseded_at IS NULL
          ORDER BY sf.file_name`,
       )
       .all()

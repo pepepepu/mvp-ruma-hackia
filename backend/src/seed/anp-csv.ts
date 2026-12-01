@@ -87,7 +87,7 @@ export class AnpFormatError extends Error {
 export const normalizeHeader = (s: string) =>
   s
     .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/["']/g, '')
     .replace(/\s+/g, ' ')
@@ -141,7 +141,7 @@ function splitLine(line: string, sep: string): string[] {
 }
 
 export function parseAnpCsv(text: string): ParsedAnpFile {
-  const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim())
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim())
   if (lines.length < 2) throw new AnpFormatError('O arquivo está vazio.')
 
   const sep = lines[0]!.includes(';') ? ';' : ','

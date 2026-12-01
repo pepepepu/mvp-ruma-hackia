@@ -28,6 +28,15 @@ export function errorHandler(log: Logger): ErrorRequestHandler {
       res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } })
       return
     }
+    // Erros do leitor de corpo do Express (JSON malformado, corpo grande demais).
+    if (err?.type === 'entity.parse.failed') {
+      res.status(400).json({ error: { code: 'INVALID_JSON', message: 'O corpo da requisição não é um JSON válido.' } })
+      return
+    }
+    if (err?.type === 'entity.too.large') {
+      res.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'O corpo da requisição passa do tamanho máximo aceito.' } })
+      return
+    }
     log.error('Erro inesperado', err)
     res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Erro interno. Tente de novo em instantes.' } })
   }

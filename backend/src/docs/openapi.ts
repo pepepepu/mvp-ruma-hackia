@@ -54,6 +54,8 @@ export const openApiDocument = {
   },
   servers: [{ url: '/', description: 'Este servidor' }],
   tags: [
+    { name: 'Fila', description: 'Fila de investigação de uma operadora: posição, alerta, perda estimada e motivos de cada poço. É o que o frontend exibe.' },
+    { name: 'Decisões', description: 'Visitas marcadas, visitas registradas e alertas descartados. Valem para toda a equipe.' },
     { name: 'Produção', description: 'Registros de produção por poço e mês (o dado carregado dos CSVs).' },
     { name: 'Resumos', description: 'Agregados por mês e por operadora.' },
     { name: 'Carga', description: 'Arquivos da ANP importados para o banco.' },
@@ -160,6 +162,191 @@ export const openApiDocument = {
           },
         },
       },
+      post: {
+        tags: ['Carga'],
+        summary: 'Envia um CSV da ANP para o banco',
+        description: [
+          'O corpo é o **conteúdo do arquivo**, sem edição (até 30 MB). Mesmas regras da carga inicial: arquivo idêntico a um já importado é ignorado; meses do arquivo substituem os mesmos meses do banco.',
+          '',
+          'Exemplo: `curl -X POST --data-binary @2026_10_producao_Terra.csv -H "Content-Type: text/csv" "http://localhost:3333/api/v1/imports?fileName=2026_10_producao_Terra.csv"`',
+        ].join('\n'),
+        parameters: [{ name: 'fileName', in: 'query', description: 'Nome do arquivo, só para registro (sem pastas).', schema: { type: 'string', default: 'upload.csv' }, example: '2026_10_producao_Terra.csv' }],
+        requestBody: { required: true, content: { 'text/csv': { schema: { type: 'string', format: 'binary' } }, 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
+        responses: {
+          201: { description: 'Importado.', content: { 'application/json': { schema: { $ref: '#/components/schemas/ImportResult' } } } },
+          200: { description: 'Ignorado: conteúdo idêntico a um arquivo já importado (`status: skipped`).', content: { 'application/json': { schema: { $ref: '#/components/schemas/ImportResult' } } } },
+          400: badRequest,
+          413: errorResponse('Arquivo maior que 30 MB.', { error: { code: 'PAYLOAD_TOO_LARGE', message: 'O corpo da requisição passa do tamanho máximo aceito.' } }),
+          422: errorResponse('O arquivo não é a exportação de Produção por Poço da ANP.', { error: { code: 'INVALID_FILE', message: 'Este arquivo não parece ser a exportação de Produção por Poço da ANP. Faltam as colunas: Nome Poço ANP.' } }),
+        },
+      },
+    },
+    '/api/v1/periods/{period}': {
+      delete: {
+        tags: ['Carga'],
+        summary: 'Remove um mês inteiro do banco',
+        description: 'A fila é recalculada sem esse mês. Se a planilha do mês continuar em `dadosPublicosPocos/`, ele volta na próxima carga (RN-19).',
+        parameters: [{ name: 'period', in: 'path', required: true, schema: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$' }, example: '2025-11' }],
+        responses: {
+          204: { description: 'Removido.' },
+          400: badRequest,
+          404: errorResponse('O mês não está no banco.', { error: { code: 'NOT_FOUND', message: 'O mês 2024-01 não está no banco.' } }),
+        },
+      },
+    },
+    '/api/v1/queue': {
+      get: {
+        tags: ['Fila'],
+        summary: 'Fila de investigação paginada, com filtros',
+        description: [
+          'Poços da operadora (e do campo, se informado), na ordem da fila: maior perda estimada primeiro.',
+          '',
+          '`rank` é sempre a posição na **fila completa**: filtrar ou buscar não muda o número de cada poço.',
+          '',
+          'Os filtros (`status`, `search`, `filterField`) só escolhem quais linhas aparecem; `operator` e `field` definem a fila.',
+        ].join('\n'),
+        parameters: [
+          { ...textFilter('operator', 'Operadora da fila (obrigatória, valor exato).', 'Petrobras'), required: true },
+          textFilter('field', 'Restringe a fila a um campo (muda a numeração).', 'RIO URUCU'),
+          {
+            name: 'status',
+            in: 'query',
+            description: '`priority` = Investigar + Observar; `decided` = poços com decisão registrada; ou uma situação exata.',
+            schema: { type: 'string', enum: ['all', 'priority', 'decided', 'Investigar', 'Observar', 'Pode esperar', 'Visita marcada', 'Visitado', 'Descartado'], default: 'all' },
+          },
+          { name: 'search', in: 'query', description: 'Busca por código do poço, nome no operador, campo ou instalação (sem diferenciar maiúsculas e acentos).', schema: { type: 'string', maxLength: 120 }, example: 'luc' },
+          textFilter('filterField', 'Mostra só poços deste campo principal, mantendo a numeração da fila.', 'LESTE DO URUCU'),
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 200, default: 20 } },
+        ],
+        responses: {
+          200: { description: 'Página da fila.', content: { 'application/json': { schema: { $ref: '#/components/schemas/QueuePage' } } } },
+          400: badRequest,
+        },
+      },
+    },
+    '/api/v1/queue/summary': {
+      get: {
+        tags: ['Fila'],
+        summary: 'Totais da fila, resumo por campo e maiores perdas',
+        description: 'Alimenta os indicadores do topo, os cartões de campo e os relatórios. As contagens por situação já consideram as decisões.',
+        parameters: [{ ...textFilter('operator', 'Operadora da fila.', 'Petrobras'), required: true }, textFilter('field', 'Campo (opcional).', 'RIO URUCU')],
+        responses: {
+          200: { description: 'Resumo.', content: { 'application/json': { schema: { $ref: '#/components/schemas/QueueSummary' } } } },
+          400: badRequest,
+        },
+      },
+    },
+    '/api/v1/queue/wells': {
+      get: {
+        tags: ['Fila'],
+        summary: 'Lista leve de todos os poços da fila (para seletores)',
+        parameters: [{ ...textFilter('operator', 'Operadora da fila.', 'Petrobras'), required: true }, textFilter('field', 'Campo (opcional).', 'RIO URUCU')],
+        responses: {
+          200: {
+            description: 'Poços na ordem da fila.',
+            content: { 'application/json': { example: { data: [{ wellId: '1-BRSA-769-AM', field: 'ARARA AZUL', rank: 1 }] } } },
+          },
+        },
+      },
+    },
+    '/api/v1/queue/wells/{wellId}': {
+      get: {
+        tags: ['Fila'],
+        summary: 'Detalhe de um poço da fila',
+        description: 'Tudo da linha da fila mais a série mensal, as estatísticas dos vizinhos da bacia, a tendência própria e o tamanho da fila.',
+        parameters: [
+          { name: 'wellId', in: 'path', required: true, schema: { type: 'string' }, example: '1-BRSA-769-AM' },
+          { ...textFilter('operator', 'Operadora da fila.', 'Petrobras'), required: true },
+          textFilter('field', 'Campo (opcional).', 'ARARA AZUL'),
+        ],
+        responses: {
+          200: { description: 'Poço.', content: { 'application/json': { schema: { $ref: '#/components/schemas/QueueWellDetail' } } } },
+          404: errorResponse('O poço não está nessa fila.', { error: { code: 'NOT_FOUND', message: 'O poço XYZ não está na fila de Petrobras.' } }),
+        },
+      },
+    },
+    '/api/v1/queue/export.csv': {
+      get: {
+        tags: ['Fila'],
+        summary: 'Baixa a fila completa em CSV',
+        description: 'Colunas da ANP mais as do Ruma (posição, BSW, esperado, desvio, perda, situação, motivos, observação). Separado por ponto e vírgula, UTF-8 com BOM (abre direto no Excel).',
+        parameters: [{ ...textFilter('operator', 'Operadora da fila.', 'Petrobras'), required: true }, textFilter('field', 'Campo (opcional).', 'RIO URUCU')],
+        responses: { 200: { description: 'Arquivo CSV (Content-Disposition: attachment).', content: { 'text/csv': { schema: { type: 'string' } } } } },
+      },
+    },
+    '/api/v1/wells/{wellId}/neighbors': {
+      get: {
+        tags: ['Fila'],
+        summary: 'Vizinhos de um poço: outras operadoras da mesma bacia',
+        description: 'Operadoras da bacia (com medianas por poço) e os poços de outras operadoras produzindo no mês, do mais parecido em produção ao menos, paginados.',
+        parameters: [
+          { name: 'wellId', in: 'path', required: true, schema: { type: 'string' }, example: '7-BA-463D-BA' },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 200, default: 10 } },
+        ],
+        responses: {
+          200: { description: 'Vizinhos.', content: { 'application/json': { schema: { $ref: '#/components/schemas/NeighborsResponse' } } } },
+          404: errorResponse('Poço não existe.', { error: { code: 'NOT_FOUND', message: 'Poço XYZ não encontrado.' } }),
+        },
+      },
+    },
+    '/api/v1/fields': {
+      get: {
+        tags: ['Fila'],
+        summary: 'Campos de uma operadora',
+        parameters: [{ ...textFilter('operator', 'Operadora.', 'Petrobras'), required: true }],
+        responses: { 200: { description: 'Campos em ordem alfabética.', content: { 'application/json': { example: { data: ['ARARA AZUL', 'LESTE DO URUCU'] } } } } },
+      },
+    },
+    '/api/v1/decisions': {
+      get: {
+        tags: ['Decisões'],
+        summary: 'Todas as decisões registradas',
+        responses: {
+          200: { description: 'Decisões, da mais recente para a mais antiga.', content: { 'application/json': { schema: { type: 'object', properties: { data: { type: 'array', items: { $ref: '#/components/schemas/Decision' } } } } } } },
+        },
+      },
+    },
+    '/api/v1/decisions/{wellId}': {
+      put: {
+        tags: ['Decisões'],
+        summary: 'Registra uma decisão sobre um poço',
+        description: [
+          'Regras (RN-60 a RN-64):',
+          '- sem decisão: pode marcar **Visita marcada** ou **Descartado**;',
+          '- **Visitado** só depois de **Visita marcada**;',
+          '- com uma decisão registrada, reabra o alerta (DELETE) antes de tomar outra;',
+          '- observação obrigatória para **Descartado** e **Visitado** (até 500 caracteres).',
+        ].join('\n'),
+        parameters: [{ name: 'wellId', in: 'path', required: true, schema: { type: 'string' }, example: '4-LUC-3-AM' }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['status'],
+                properties: { status: { type: 'string', enum: ['Visita marcada', 'Visitado', 'Descartado'] }, note: { type: 'string', maxLength: 500 } },
+              },
+              example: { status: 'Visita marcada', note: 'Equipe do Polo Urucu na quinta.' },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Decisão registrada.', content: { 'application/json': { schema: { $ref: '#/components/schemas/Decision' } } } },
+          400: badRequest,
+          404: errorResponse('Poço não existe.', { error: { code: 'NOT_FOUND', message: 'Poço XYZ não encontrado.' } }),
+          409: errorResponse('Transição não permitida.', { error: { code: 'CONFLICT', message: 'O poço 4-LUC-3-AM já está como "Visita marcada". Reabra o alerta antes de tomar outra decisão.' } }),
+        },
+      },
+      delete: {
+        tags: ['Decisões'],
+        summary: 'Reabre o alerta (apaga a decisão)',
+        description: 'Idempotente: reabrir um poço sem decisão também responde 204.',
+        parameters: [{ name: 'wellId', in: 'path', required: true, schema: { type: 'string' }, example: '4-LUC-3-AM' }],
+        responses: { 204: { description: 'Alerta reaberto.' } },
+      },
     },
     '/health': {
       get: {
@@ -189,7 +376,7 @@ export const openApiDocument = {
             type: 'object',
             required: ['code', 'message'],
             properties: {
-              code: { type: 'string', enum: ['VALIDATION_ERROR', 'NOT_FOUND', 'INTERNAL_ERROR'] },
+              code: { type: 'string', enum: ['VALIDATION_ERROR', 'INVALID_JSON', 'NOT_FOUND', 'CONFLICT', 'PAYLOAD_TOO_LARGE', 'INVALID_FILE', 'INTERNAL_ERROR'] },
               message: { type: 'string' },
               details: { type: 'array', items: { type: 'object', properties: { param: { type: 'string' }, message: { type: 'string' } } } },
             },
@@ -306,6 +493,211 @@ export const openApiDocument = {
           water: number('bbl/dia.'),
           gasTotal: number('mil m³/dia.'),
           bsw: { type: 'number', nullable: true },
+        },
+      },
+      Decision: {
+        type: 'object',
+        properties: {
+          wellId: { type: 'string', example: '4-LUC-3-AM' },
+          status: { type: 'string', enum: ['Visita marcada', 'Visitado', 'Descartado'] },
+          note: { type: 'string', example: 'Equipe do Polo Urucu na quinta.' },
+          period: { type: 'string', nullable: true, description: 'Mês da fila quando a decisão foi tomada.', example: '2026-10' },
+          decidedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      Reason: {
+        type: 'object',
+        description: 'Motivo para o poço estar na posição em que está.',
+        properties: {
+          kind: { type: 'string', enum: ['stopped', 'downtime', 'drop', 'water', 'trend'] },
+          tone: { type: 'string', enum: ['amber', 'primary', 'neutral'], description: 'amber = grave; primary = atenção; neutral = informativo.' },
+          text: { type: 'string', example: 'Produção 27,2% abaixo do esperado (1.457,5 bbl/dia esperados, 1.060,7 reais).' },
+        },
+      },
+      QueueItem: {
+        type: 'object',
+        properties: {
+          rank: { type: 'integer', description: 'Posição na fila completa (1 = maior perda).', example: 1 },
+          wellId: { type: 'string', example: '1-BRSA-769-AM' },
+          wellOperatorName: { type: 'string' },
+          operator: { type: 'string', example: 'Petrobras' },
+          field: { type: 'string', example: 'ARARA AZUL' },
+          fields: { type: 'array', items: { type: 'string' } },
+          basin: { type: 'string', example: 'Solimões' },
+          state: { type: 'string', description: 'Estado (UF por extenso).', example: 'Amazonas' },
+          installation: { type: 'string' },
+          api: { type: 'number', nullable: true },
+          period: { type: 'string', example: '2026-10' },
+          petroleum: number('bbl/dia no mês da fila.', 1060.6632),
+          water: number('bbl/dia.'),
+          gas: number('Gás total, mil m³/dia.'),
+          hours: number('Horas produzindo no mês.'),
+          uptime: number('Fração do mês produzindo (0 a 1).'),
+          bsw: { type: 'number', nullable: true },
+          previous: { type: 'number', nullable: true, description: 'Petróleo do mês anterior; null com um só mês no banco.' },
+          expected: { type: 'number', nullable: true, description: 'Petróleo esperado (RN-51); null sem mês anterior com produção.' },
+          dev: { type: 'number', nullable: true, description: 'real ÷ esperado − 1 (ex.: −0,27 = 27% abaixo).' },
+          lossBbl: number('Perda estimada em bbl/dia.'),
+          loss: { type: 'integer', description: 'Perda estimada em R$/mês (lossBbl × 30 × 517).', example: 6154897 },
+          alert: { type: 'string', enum: ['Investigar', 'Observar', 'Pode esperar'], description: 'Alerta calculado.' },
+          status: { type: 'string', enum: ['Investigar', 'Observar', 'Pode esperar', 'Visita marcada', 'Visitado', 'Descartado'], description: 'Situação exibida: a decisão, se houver; senão, o alerta.' },
+          decision: { allOf: [{ $ref: '#/components/schemas/Decision' }], nullable: true },
+          reasons: { type: 'array', items: { $ref: '#/components/schemas/Reason' } },
+        },
+      },
+      QueueMeta: {
+        type: 'object',
+        properties: {
+          operator: { type: 'string' },
+          field: { type: 'string', description: 'Vazio = todos os campos.' },
+          period: { type: 'string', nullable: true, example: '2026-10' },
+          previousPeriod: { type: 'string', nullable: true, example: '2026-09' },
+          periods: { type: 'array', items: { type: 'string' } },
+        },
+      },
+      QueuePage: {
+        type: 'object',
+        properties: {
+          data: { type: 'array', items: { $ref: '#/components/schemas/QueueItem' } },
+          meta: {
+            allOf: [
+              { $ref: '#/components/schemas/QueueMeta' },
+              { type: 'object', properties: { page: { type: 'integer' }, pageSize: { type: 'integer' }, total: { type: 'integer' }, totalPages: { type: 'integer' } } },
+            ],
+          },
+        },
+      },
+      FieldSummary: {
+        type: 'object',
+        properties: {
+          field: { type: 'string' },
+          wells: { type: 'integer' },
+          producing: { type: 'integer' },
+          petroleum: { type: 'number' },
+          water: { type: 'number' },
+          bsw: { type: 'number', nullable: true },
+          uptime: { type: 'number', nullable: true, description: 'Mediana do tempo produzindo dos poços com produção.' },
+          investigate: { type: 'integer', description: 'Poços com situação Investigar (considera decisões).' },
+          healthy: { type: 'number', description: 'Fração de poços com alerta "Pode esperar" (não considera decisões).' },
+          loss: { type: 'integer', description: 'R$/mês.' },
+          series: { type: 'array', items: { type: 'number' }, description: 'Petróleo do campo em cada mês do banco.' },
+        },
+      },
+      QueueSummary: {
+        allOf: [
+          { $ref: '#/components/schemas/QueueMeta' },
+          {
+            type: 'object',
+            properties: {
+              totals: {
+                type: 'object',
+                properties: {
+                  wells: { type: 'integer', example: 874 },
+                  producing: { type: 'integer', example: 719 },
+                  petroleum: { type: 'number' },
+                  water: { type: 'number' },
+                  gas: { type: 'number' },
+                  bsw: { type: 'number', nullable: true },
+                  loss: { type: 'integer', description: 'R$/mês, soma da fila.' },
+                  investigateLoss: { type: 'integer', description: 'R$/mês dos poços em Investigar.' },
+                  decided: { type: 'integer', description: 'Poços com decisão.' },
+                  alerts: { type: 'integer', description: 'Poços cuja situação não é "Pode esperar".' },
+                  byStatus: { type: 'object', additionalProperties: { type: 'integer' }, example: { Investigar: 352, Observar: 129, 'Pode esperar': 393, 'Visita marcada': 0, Visitado: 0, Descartado: 0 } },
+                },
+              },
+              fields: { type: 'array', items: { $ref: '#/components/schemas/FieldSummary' } },
+              topLosses: { type: 'array', description: 'Até 10 poços com perda > 0, na ordem da fila.', items: { $ref: '#/components/schemas/QueueItem' } },
+              firstWellId: { type: 'string', nullable: true, description: 'Primeiro poço da fila (selecionado por padrão no frontend).' },
+            },
+          },
+        ],
+      },
+      QueueWellDetail: {
+        allOf: [
+          { $ref: '#/components/schemas/QueueItem' },
+          {
+            type: 'object',
+            properties: {
+              contract: { type: 'string' },
+              stream: { type: 'string' },
+              installationType: { type: 'string' },
+              ownFactor: { type: 'number', nullable: true, description: 'Tendência própria mensal (0,85 a 1,10).' },
+              series: {
+                type: 'array',
+                items: { type: 'object', properties: { period: { type: 'string' }, petroleum: { type: 'number', nullable: true }, water: { type: 'number', nullable: true }, uptime: { type: 'number', nullable: true } } },
+              },
+              peers: {
+                type: 'object',
+                description: 'Estatísticas dos vizinhos usadas no cálculo (RN-50).',
+                properties: {
+                  count: { type: 'integer' },
+                  operators: { type: 'integer' },
+                  petroleum: { type: 'number', nullable: true },
+                  bsw: { type: 'number', nullable: true },
+                  uptime: { type: 'number', nullable: true },
+                  factor: { type: 'number', nullable: true, description: 'Variação mediana do mês (0,7 a 1,3); null com menos de 3 vizinhos comparáveis.' },
+                },
+              },
+              queueSize: { type: 'integer' },
+            },
+          },
+        ],
+      },
+      NeighborsResponse: {
+        type: 'object',
+        properties: {
+          wellId: { type: 'string' },
+          operator: { type: 'string' },
+          basin: { type: 'string' },
+          period: { type: 'string' },
+          previousPeriod: { type: 'string', nullable: true },
+          operators: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                operator: { type: 'string' },
+                wells: { type: 'integer' },
+                petroleum: { type: 'number' },
+                perWell: { type: 'number', nullable: true, description: 'Mediana de petróleo por poço.' },
+                bsw: { type: 'number', nullable: true, description: 'Mediana do BSW por poço.' },
+                uptime: { type: 'number', nullable: true, description: 'Mediana do tempo produzindo.' },
+              },
+            },
+          },
+          peers: {
+            type: 'object',
+            properties: {
+              data: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    wellId: { type: 'string' },
+                    operator: { type: 'string' },
+                    field: { type: 'string' },
+                    petroleum: { type: 'number' },
+                    bsw: { type: 'number', nullable: true },
+                    uptime: { type: 'number' },
+                    change: { type: 'number', nullable: true, description: 'Variação frente ao mês anterior.' },
+                  },
+                },
+              },
+              meta: { type: 'object', properties: { page: { type: 'integer' }, pageSize: { type: 'integer' }, total: { type: 'integer' }, totalPages: { type: 'integer' } } },
+            },
+          },
+        },
+      },
+      ImportResult: {
+        type: 'object',
+        properties: {
+          file: { type: 'string' },
+          status: { type: 'string', enum: ['imported', 'skipped', 'failed'] },
+          periods: { type: 'array', items: { type: 'string' } },
+          replacedPeriods: { type: 'array', items: { type: 'string' }, description: 'Meses que já existiam e foram substituídos.' },
+          rows: { type: 'integer' },
+          records: { type: 'integer' },
+          reason: { type: 'string', description: 'Por que foi ignorado, ou observações da leitura.' },
         },
       },
       SourceFile: {

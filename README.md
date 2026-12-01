@@ -1,61 +1,49 @@
-# Ruma · Fila de investigação
+# Ruma
 
-Saiba qual poço investigar primeiro. Versão React + TypeScript (Vite) do protótipo da Ruma.
+Saiba qual poço investigar primeiro. O Ruma lê a **Produção por Poço** publicada pela ANP, compara cada poço com o esperado e com os vizinhos da bacia e monta uma fila de investigação ordenada pela perda estimada em reais.
 
-## Rodar localmente
+| Pasta | O que é |
+|---|---|
+| [`frontend/`](frontend/README.md) | Interface (React + Vite). Só exibe o que a API devolve. |
+| [`backend/`](backend/README.md) | API (TypeScript + Express) com banco SQLite local: guarda a produção, calcula a fila e guarda as decisões. |
+| `dadosPublicosPocos/` | CSVs da ANP (nov/2025 a out/2026) carregados no banco quando o backend sobe. |
+| `scripts/dev.mjs` | Sobe backend e frontend juntos. |
+
+## Rodar
+
+Requisito: **Node.js 24 ou mais recente**. Não precisa de Docker nem de banco instalado.
 
 ```bash
-npm install
-npm run dev        # http://localhost:5173
-npm test           # importação da ANP, cálculo da fila e ajuda
-npm run build      # gera dist/
+npm run setup   # instala as dependências de backend e frontend
+npm run dev     # sobe os dois
 ```
 
-## Dados
+- Interface: <http://localhost:5173>
+- API: <http://localhost:3333>, documentação Swagger em <http://localhost:3333/docs>
 
-O Ruma lê a exportação **Produção por Poço** da ANP (painel CDP, ambiente Terra, botão
-"Exportar p/ csv"), sem edição: um arquivo por mês, separado por ponto e vírgula, em
-Latin-1, com números no formato brasileiro. Vários meses podem ser importados juntos;
-um mês repetido substitui o anterior. Tudo fica no IndexedDB do navegador.
+Na primeira vez, o backend cria o banco em `backend/data/` e importa os CSVs (cerca de 3 s). Nas próximas, reaproveita o banco.
 
-- Com **um mês**, a fila usa o tempo parado acima do normal da bacia e o BSW.
-- Com **dois meses ou mais**, cada poço ganha um esperado (mês anterior × tendência
-  própria e variação dos vizinhos da bacia) e o desvio frente a ele.
+| Comando (na raiz) | O que faz |
+|---|---|
+| `npm run setup` | Instala as dependências das duas pastas. |
+| `npm run dev` | Sobe backend (com recarga) e frontend. Ctrl+C encerra os dois. |
+| `npm test` | Testes do backend e do frontend. |
+| `npm run check` | Tipos do backend, build e lint do frontend. |
 
-## Estrutura
+## Documentação
 
-```
-src/
-  domain/      lógica pura e tipada (sem React)
-    anp.ts       leitura do CSV da ANP, junção de meses
-    analysis.ts  esperado, desvio, parada, BSW, vizinhos, perda e ordem da fila
-    export.ts    exportação da fila no formato da ANP + colunas do Ruma
-    format.ts    números, moeda e datas em pt-BR
-    help.ts      manual de uso da Ajuda (sem IA)
-    fixtures/    amostra real da ANP usada nos testes
-  state/       RumaProvider (IndexedDB), useRuma, storage
-  components/
-    sidebar/     Sidebar retrátil (styled-components + GSAP)
-    cards/       Card, StatCard, ChartCard, TableCard, DataTable
-    screen/      MainScreenTemplate, ActionButton, estados de vazio e carregamento
-    forms/       TextField, SelectField, FileDropzone (vários arquivos, arrastar ou colar)
-    viz/         TrendChart, Sparkline, Ring, Meter, BarList, MetricTile, ReasonList
-    toast/       ToastProvider + useToast: avisos no canto superior direito
-    floating/    botões flutuantes: cálculo da fila e ajuda
-    status/      DataStatus: operadora e mês ativos, fixo no topo direito
-    FieldCard, QueuePanel, WellDetail, ExportButton, ReportButton
-  pages/       uma página por item do menu, todas com o MainScreenTemplate
-  theme/       paletas clara e escura, tokens, modo noite
+- [Regras de negócio](backend/docs/regras-de-negocio.md): como os dados são carregados, como a fila é calculada e como as decisões funcionam. **Comece por aqui.**
+- [Endpoints](backend/docs/endpoints.md): cada rota da API, com exemplos reais.
+- [Modelo de dados](backend/docs/modelo-de-dados.md): tabelas do banco.
+- [Frontend](frontend/README.md): de onde vem cada dado da tela, paginação e deploy.
+
+## Como as peças conversam
+
+```text
+dadosPublicosPocos/*.csv ──(carga ao subir)──►  backend  ◄──── /api ────  frontend
+                                               SQLite                     (navegador)
+CSV enviado em "Dados e fontes" ──(POST)─────►  calcula a fila
+                                               guarda decisões
 ```
 
-## Deploy na Vercel
-
-1. Suba este projeto para um repositório no GitHub.
-2. Na Vercel: **Add New → Project → Import** o repositório. O preset Vite é detectado
-   (build `npm run build`, saída `dist`). Clique em **Deploy**.
-3. Cada push na `main` publica em produção, e cada pull request ganha um link de preview.
-
-Pelo terminal: `npm i -g vercel`, depois `vercel` (preview) e `vercel --prod`.
-
-O `vercel.json` redireciona todas as rotas para o `index.html`, para que links como
-`/vizinhos` funcionem ao recarregar a página.
+O navegador guarda só a operadora e o campo escolhidos. Produção, fila e decisões ficam no servidor e valem para toda a equipe.

@@ -13,13 +13,15 @@ Cada regra tem um código (`RN-xx`) para ser citada em conversas, tarefas e revi
 
 O Ruma ajuda uma operadora de petróleo em terra a decidir **qual poço investigar primeiro**. Para isso ele precisa da produção mensal de cada poço, que a ANP publica de graça.
 
-Hoje o frontend lê os CSVs da ANP direto no navegador. O backend é o primeiro passo para tirar esse dado do navegador:
+O backend é a fonte de verdade do Ruma:
 
 1. guarda a produção por poço em um banco local, que **persiste** entre reinicializações;
-2. **carrega sozinho** os CSVs que já temos (nov/2025 a out/2026) ao subir;
-3. **expõe** esses dados por HTTP, com filtros, paginação e resumos.
+2. **carrega sozinho** os CSVs que já temos (nov/2025 a out/2026) ao subir, e aceita novos CSVs enviados pela tela Dados e fontes;
+3. **calcula a fila de investigação** (esperado, desvio, perda em R$, situação, motivos);
+4. **guarda as decisões** da triagem (visita marcada, visitado, descartado), compartilhadas por toda a equipe;
+5. **expõe** tudo por HTTP, com filtros e paginação. O frontend só exibe o que a API devolve.
 
-O backend **ainda não calcula a fila de investigação** (esperado, desvio, perda em R$, situação). Essas regras continuam no frontend e estão resumidas na [seção 7](#7-o-que-ainda-não-está-no-backend) para referência.
+A única coisa que fica no navegador é a escolha da operadora e do campo de cada pessoa.
 
 ---
 
@@ -64,7 +66,7 @@ O backend **ainda não calcula a fila de investigação** (esperado, desvio, per
 
 *Código: `src/seed/importer.ts`.*
 
-**RN-10. Quando a carga roda.** Toda vez que o backend sobe (`npm run dev` ou `npm start`), a menos que `SEED_ON_START=false`. Também dá para rodar só a carga com `npm run seed`.
+**RN-10. Quando a carga roda.** Toda vez que o backend sobe (`npm run dev` ou `npm start`), a menos que `SEED_ON_START=false`. Também dá para rodar só a carga com `npm run seed`, ou enviar um CSV pela tela **Dados e fontes** (`POST /api/v1/imports`). As regras abaixo valem igualmente para os três caminhos.
 
 **RN-11. De onde.** Todos os arquivos `.csv` da pasta configurada em `DATA_DIR` (padrão: `dadosPublicosPocos/` na raiz do projeto), em **ordem alfabética do nome**. Com os nomes da ANP, isso equivale à ordem cronológica. Se a pasta não existir, a API sobe mesmo assim, com um aviso no log e o banco como estiver.
 
@@ -77,11 +79,14 @@ Mesma regra do frontend: "um mês repetido substitui o anterior".
 
 **RN-15. Tudo ou nada por arquivo.** Cada arquivo é gravado em **uma transação**. Se algo falhar no meio, nada daquele arquivo fica no banco. Um arquivo inválido não impede os outros de serem importados.
 
-**RN-16. Arquivos órfãos são removidos.** Se todos os meses de um arquivo forem substituídos por outro, o registro do arquivo antigo é apagado, e `/api/v1/imports` mostra só arquivos que ainda têm dados no banco.
+**RN-16. Arquivo substituído fica registrado como substituído.** Se todos os meses de um arquivo forem substituídos por outro, o registro do arquivo antigo **não é apagado**: ele fica marcado como substituído (`superseded_at`) e some de `/api/v1/imports`. Assim, se a versão antiga continuar na pasta `dadosPublicosPocos/`, ela é reconhecida pelo hash e ignorada na próxima carga, sem sobrescrever a versão nova.
+*Até a versão anterior, o registro era apagado, e a versão antiga voltava a valer depois de reiniciar o backend. Corrigido na migração 2.*
 
 **RN-17. Linhas sem poço ou sem período válido são ignoradas** e contadas no log da carga. O arquivo é rejeitado só se **nenhuma** linha for válida.
 
-**RN-18. Para recarregar tudo do zero**, apague a pasta `backend/data/` e suba o backend de novo.
+**RN-18. Para recarregar tudo do zero**, apague a pasta `backend/data/` e suba o backend de novo. As decisões também são apagadas.
+
+**RN-19. Remover um mês.** Pela tela Dados e fontes (`DELETE /api/v1/periods/{mês}`), todos os registros do mês saem do banco e a fila é recalculada. O registro do arquivo de origem também sai, para que o mesmo arquivo possa ser enviado de novo depois. Consequência: **se a planilha do mês continuar em `dadosPublicosPocos/`, o mês volta na próxima vez que o backend subir.** Para remover de vez, tire o arquivo da pasta. As decisões não são apagadas.
 
 ---
 
@@ -140,21 +145,84 @@ Estas métricas **não ficam gravadas**: são calculadas a cada resposta, com as
 
 ---
 
-## 7. O que ainda não está no backend
+## 7. Fila de investigação
 
-As regras abaixo existem **só no frontend** (`src/domain/analysis.ts`) e estão aqui para que todos saibam o que vem depois. Para levá-las ao backend, basta usar o histórico que a API já expõe.
+*Código: `src/modules/queue/queue.engine.ts` (cálculo, funções puras) e `queue.service.ts` (cache, filtros, paginação).*
 
-| Regra do frontend | Resumo |
+As regras foram **trazidas do frontend sem nenhuma mudança** (mesmas fórmulas, limites e textos), e os testes de `tests/queue.ts` repetem os cenários que o frontend testava. Os pontos que parecem discutíveis estão em [7.4](#74-pontos-em-aberto) e não foram alterados de propósito.
+
+### 7.1 Quem entra e quem é vizinho
+
+**RN-50. A fila é de uma operadora** (e, opcionalmente, de um campo). Entram os poços dela que produziram petróleo **em algum mês do banco**. O cadastro de cada poço (operadora, campo, bacia) é o do mês mais recente em que ele aparece. O **mês da fila** é o mais recente do banco; o **mês anterior** é o penúltimo.
+
+**RN-51. Vizinhos** de um poço são os poços **de outras operadoras** da mesma bacia que produziram em algum mês. Se forem menos de 3, valem os do mesmo estado. Dos vizinhos saem três referências do mês: mediana do petróleo, do BSW e do tempo produzindo (entre os que produziram no mês). Sai também a **variação dos vizinhos**: a mediana de "petróleo do mês ÷ petróleo do mês anterior", limitada entre 0,7 e 1,3, que só existe com pelo menos 3 vizinhos comparáveis.
+
+### 7.2 Esperado, desvio e perda
+
+**RN-52. Tendência própria.** Com pelo menos 2 meses anteriores com produção (ou seja, 3 meses no banco), é a taxa mensal composta entre o primeiro e o último dos até 6 meses mais recentes com produção, limitada entre 0,85 e 1,10.
+
+**RN-53. Esperado** = petróleo do mês anterior × média dos fatores disponíveis (tendência própria e variação dos vizinhos). Sem nenhum fator, o esperado é o próprio mês anterior. Sem mês anterior com produção, não há esperado.
+
+**RN-54. Desvio** = real ÷ esperado − 1. Exemplo: −0,27 significa 27% abaixo do esperado.
+
+**RN-55. Perda estimada.**
+
+- Com esperado: perda (bbl/dia) = esperado − real, nunca negativa.
+- Sem esperado (um único mês, por exemplo): perda = tempo parado além do normal da bacia. É calculada como produção × (meta ÷ tempo produzindo − 1), limitada a 3 vezes a produção. A meta é o tempo produzindo mediano dos vizinhos, limitado entre 50% e 100% (95% se não houver vizinhos).
+- Perda em R$/mês = perda bbl/dia × **30** × **R$ 517**, arredondada.
+
+### 7.3 Situação, motivos e ordem
+
+**RN-56. Situação calculada (alerta).**
+
+| Alerta | Quando |
 |---|---|
-| Vizinhos | Poços **de outras operadoras** na mesma bacia; se houver menos de 3, os do mesmo estado. |
-| Esperado | Petróleo do mês anterior × média de dois fatores: a tendência do próprio poço (últimos até 6 meses, de 0,85 a 1,10 ao mês) e a variação mediana dos vizinhos (de 0,7 a 1,3). |
-| Situação | **Investigar**: o poço parou, ou ficou 10% ou mais abaixo do esperado, ou operou menos de 50% do mês com perda. **Observar**: ficou 3,5% ou mais abaixo, ou operou 20 pontos percentuais abaixo do normal da bacia. **Pode esperar**: o resto. |
-| Perda | (esperado − real) bbl/dia × 30 × **R$ 517**/bbl. Com um único mês importado, a perda é o tempo parado além do normal da bacia. |
-| Decisões | Visita marcada, Visitado e Descartado, com observação. Hoje ficam só no navegador (IndexedDB). |
+| **Investigar** | parou de produzir (zero no mês, com produção no anterior); **ou** desvio de −10% ou pior; **ou** operou menos de 50% do mês, ficou 20 pontos ou mais abaixo da meta e tem perda |
+| **Observar** | desvio entre −3,5% e −10%; **ou** operou 20 pontos ou mais abaixo da meta |
+| **Pode esperar** | todos os outros |
+
+**RN-57. Motivos** ("Por que está nessa posição?"): parou de produzir; tempo produzindo baixo; produção abaixo do esperado (a partir de −3,5%); água 15 pontos ou mais acima da mediana dos vizinhos; tendência própria de queda acima de 3% ao mês.
+
+**RN-58. Ordem da fila:** maior perda em R$ primeiro; empate → Investigar, Observar, Pode esperar; depois maior produção; depois código do poço. A **posição** (`rank`) é sempre a da fila completa: buscar ou filtrar não renumera os poços.
+
+**RN-59. Cache.** A produção é lida do banco uma vez e mantida em memória, e cada fila (operadora + campo) também. Tudo é refeito quando a **versão dos dados** muda, ou seja, a cada importação ou remoção de mês, inclusive se feita por outro processo (`npm run seed`). A primeira consulta depois de subir leva cerca de 0,5 s; as seguintes, milissegundos.
+
+### 7.4 Pontos em aberto
+
+Regras herdadas do frontend que merecem decisão do time antes de serem mudadas:
+
+- A ordem é só pela perda, e qualquer diferença gera perda. Por isso um poço "Pode esperar" (1% abaixo do esperado, por exemplo) pode ficar acima de um "Investigar" com perda menor.
+- A perda mensal usa sempre 30 dias, e o preço de R$ 517/bbl é fixo no código.
+- Decisões não expiram: um poço descartado num mês continua "Descartado" nos meses seguintes, mesmo que piore (ver RN-64).
+- O cartão de campo mostra "poços sem alerta" pelo alerta calculado, ignorando decisões, enquanto a contagem "Investigar" considera as decisões.
+
+## 8. Decisões
+
+*Código: `src/modules/decisions/`.*
+
+**RN-60. Uma decisão por poço**, que substitui o alerta calculado na situação exibida (`status`). O alerta calculado continua disponível (`alert`).
+
+**RN-61. Transições permitidas:**
+
+```text
+(sem decisão) ──► Visita marcada ──► Visitado
+(sem decisão) ──► Descartado
+qualquer decisão ──► (reabrir alerta) ──► sem decisão
+```
+
+Qualquer outra tentativa responde **409** e pede para reabrir o alerta antes.
+
+**RN-62. Observação** de até 500 caracteres. É **obrigatória** para Descartado e Visitado, e opcional para Visita marcada.
+
+**RN-63. O poço precisa existir no banco** (em qualquer mês). Cada decisão guarda o mês da fila em que foi tomada (`period`) e quando (`decidedAt`).
+
+**RN-64. Decisões não expiram nem dependem do mês:** continuam valendo depois de importar meses novos ou remover meses, até alguém reabrir o alerta.
+
+**RN-65. Migração do navegador.** Antes da integração, as decisões ficavam no navegador de cada pessoa. Na primeira vez que o frontend novo abre, ele envia essas decisões ao servidor (uma "Visitado" vira "Visita marcada" e depois "Visitado"), ignora as que o servidor recusar (poço inexistente ou já decidido) e apaga os dados antigos do navegador.
 
 ---
 
-## 8. Observações sobre os dados atuais
+## 9. Observações sobre os dados atuais
 
 Fatos medidos nos 12 arquivos de `dadosPublicosPocos/` (nov/2025 a out/2026). Ajudam a não tirar conclusões erradas.
 

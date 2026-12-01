@@ -19,4 +19,12 @@ export class HttpError extends Error {
   static badRequest(message: string, details?: unknown) {
     return new HttpError(400, 'VALIDATION_ERROR', message, details)
   }
+
+  static conflict(message: string) {
+    return new HttpError(409, 'CONFLICT', message)
+  }
+
+  static unprocessable(message: string) {
+    return new HttpError(422, 'INVALID_FILE', message)
+  }
 }

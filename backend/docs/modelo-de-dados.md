@@ -6,10 +6,12 @@ Para inspecionar o banco, use qualquer cliente SQLite (por exemplo, a extensão 
 
 ## Tabelas
 
+```text
+source_files 1 ──── N well_production          decisions            app_meta
+(um CSV importado)      (um poço em um mês)    (uma por poço)       (chave → valor)
 ```
-source_files 1 ──── N well_production
-(um CSV importado)      (um poço em um mês)
-```
+
+`decisions` se liga a `well_production` pelo código do poço (`well_id`), sem chave estrangeira: a decisão é do poço, não de um mês, e sobrevive à remoção de meses.
 
 ### `well_production`: um poço em um mês
 
@@ -47,6 +49,25 @@ Chave primária: **(`well_id`, `period`)**. Por isso não existe registro duplic
 | `row_count` | INTEGER | Linhas de dados válidas. |
 | `anp_updated_at` | TEXT ou NULL | "Data de atualização" da ANP, como veio. |
 | `imported_at` | TEXT | Data e hora da importação (ISO 8601, UTC). |
+| `superseded_at` | TEXT ou NULL | Quando todos os meses do arquivo foram substituídos por outro. Arquivo substituído fica registrado para não voltar a valer (RN-16) e não aparece em `/api/v1/imports`. |
+
+### `decisions`: decisões da triagem
+
+Uma linha por poço (chave primária `well_id`).
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `well_id` | TEXT | Código do poço, como está em `well_production`. |
+| `status` | TEXT | `Visita marcada`, `Visitado` ou `Descartado` (o banco recusa outro valor). |
+| `note` | TEXT | Observação, até 500 caracteres. |
+| `period` | TEXT ou NULL | Mês da fila quando a decisão foi tomada. |
+| `decided_at` | TEXT | Data e hora (ISO 8601, UTC). |
+
+### `app_meta`: valores da aplicação
+
+| Chave | Valor |
+|---|---|
+| `data_version` | Número que sobe a cada importação ou remoção de mês. A API compara com o que tem em cache para saber quando recalcular a fila (RN-59). |
 
 ### `schema_migrations`: controle de versão do esquema
 

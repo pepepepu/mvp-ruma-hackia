@@ -1,0 +1,276 @@
+import type { Database } from '../../database/connection.ts'
+import { readDataVersion } from '../../database/data-version.ts'
+import { HttpError } from '../../shared/http-error.ts'
+import { createDecisionsRepository } from '../decisions/decisions.repository.ts'
+import type { Decision } from '../decisions/decisions.types.ts'
+import { bswOf, round, uptimeOf } from '../production/production.metrics.ts'
+import { queueCsv } from './queue.csv.ts'
+import { loadDataset } from './queue.dataset.ts'
+import {
+  analyze,
+  basinPeers,
+  fieldsOf,
+  statusOf,
+  STATUSES,
+  summarizeFields,
+  summarizeOperators,
+  totalLoss,
+  totalOf,
+  type Dataset,
+  type RankedWell,
+  type Scope,
+  type Status,
+} from './queue.engine.ts'
+import type { QueueListQuery, QueueScopeQuery } from './queue.schemas.ts'
+import type { NeighborsResponse, QueueItem, QueueMeta, QueuePage, QueueSummary, QueueWellDetail } from './queue.types.ts'
+
+const MAX_CACHED_QUEUES = 50
+const TOP_LOSSES = 10
+
+const r6 = (n: number) => round(n, 6)
+const r6n = (n: number | null) => (n === null ? null : round(n, 6))
+
+/** Minúsculas e sem acento, para a busca. */
+const normalize = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+const pagination = (total: number, page: number, pageSize: number) => ({
+  page,
+  pageSize,
+  total,
+  totalPages: Math.ceil(total / pageSize),
+})
+
+/**
+ * Serviço da fila. Lê a produção do banco uma vez, guarda em memória e só relê quando a versão dos dados muda
+ * (importação ou remoção de mês). Cada fila calculada (operadora + campo) também fica em cache.
+ * As decisões são lidas a cada requisição e sobrepostas à fila, porque mudam com frequência e são baratas.
+ */
+export function createQueueService(db: Database) {
+  const decisionsRepo = createDecisionsRepository(db)
+  let cache: { version: number; dataset: Dataset; queues: Map<string, RankedWell[]> } | null = null
+
+  function current() {
+    const version = readDataVersion(db)
+    if (!cache || cache.version !== version) cache = { version, dataset: loadDataset(db), queues: new Map() }
+    return cache
+  }
+
+  function rankedFor(scope: Scope): RankedWell[] {
+    const c = current()
+    const key = `${scope.operator}\u0000${scope.field}`
+    let ranked = c.queues.get(key)
+    if (!ranked) {
+      if (c.queues.size >= MAX_CACHED_QUEUES) c.queues.clear()
+      ranked = analyze(c.dataset, scope)
+      c.queues.set(key, ranked)
+    }
+    return ranked
+  }
+
+  const toScope = (q: QueueScopeQuery): Scope => ({ operator: q.operator, field: q.field ?? '' })
+
+  function meta(scope: Scope): QueueMeta {
+    const { periods } = current().dataset
+    return {
+      operator: scope.operator,
+      field: scope.field,
+      period: periods.at(-1) ?? null,
+      previousPeriod: periods.length > 1 ? periods.at(-2)! : null,
+      periods,
+    }
+  }
+
+  function toItem(r: RankedWell, rank: number, decisions: Map<string, Decision>): QueueItem {
+    const w = r.well
+    return {
+      rank,
+      wellId: r.id,
+      wellOperatorName: w.operatorName,
+      operator: w.operator,
+      field: w.field,
+      fields: w.fields,
+      basin: w.basin,
+      state: w.state,
+      installation: w.installation,
+      api: w.api,
+      period: r.period,
+      petroleum: r6(r.petroleum),
+      water: r6(r.water),
+      gas: r6(r.gas),
+      hours: r.hours,
+      uptime: r6(r.uptime),
+      bsw: r6n(r.bsw),
+      previous: r6n(r.previous),
+      expected: r6n(r.expected),
+      dev: r6n(r.dev),
+      lossBbl: r6(r.lossBbl),
+      loss: r.loss,
+      alert: r.state,
+      status: statusOf(r, decisions),
+      decision: decisions.get(r.id) ?? null,
+      reasons: r.reasons,
+    }
+  }
+
+  function matchesStatus(status: Status, decided: boolean, filter: QueueListQuery['status']) {
+    if (filter === 'all') return true
+    if (filter === 'priority') return status === 'Investigar' || status === 'Observar'
+    if (filter === 'decided') return decided
+    return status === filter
+  }
+
+  return {
+    /** Página da fila, com filtros. A posição (rank) é sempre a da fila completa. */
+    list(q: QueueListQuery): QueuePage {
+      const scope = toScope(q)
+      const ranked = rankedFor(scope)
+      const decisions = decisionsRepo.map()
+      const search = q.search ? normalize(q.search) : ''
+      const matches: QueueItem[] = []
+      ranked.forEach((r, i) => {
+        if (q.filterField && r.well.field !== q.filterField) return
+        if (search && !normalize(`${r.id} ${r.well.operatorName} ${r.well.field} ${r.well.installation}`).includes(search)) return
+        if (!matchesStatus(statusOf(r, decisions), decisions.has(r.id), q.status)) return
+        matches.push(toItem(r, i + 1, decisions))
+      })
+      const start = (q.page - 1) * q.pageSize
+      return {
+        data: matches.slice(start, start + q.pageSize),
+        meta: { ...meta(scope), ...pagination(matches.length, q.page, q.pageSize) },
+      }
+    },
+
+    summary(q: QueueScopeQuery): QueueSummary {
+      const scope = toScope(q)
+      const ranked = rankedFor(scope)
+      const decisions = decisionsRepo.map()
+      const byStatus = Object.fromEntries(STATUSES.map((s) => [s, 0])) as Record<Status, number>
+      let investigateLoss = 0
+      for (const r of ranked) {
+        const s = statusOf(r, decisions)
+        byStatus[s]++
+        if (s === 'Investigar') investigateLoss += r.loss
+      }
+      const petroleum = totalOf(ranked, 'petroleum')
+      const water = totalOf(ranked, 'water')
+      return {
+        ...meta(scope),
+        totals: {
+          wells: ranked.length,
+          producing: ranked.filter((r) => r.petroleum > 0).length,
+          petroleum: r6(petroleum),
+          water: r6(water),
+          gas: r6(totalOf(ranked, 'gas')),
+          bsw: r6n(bswOf(petroleum, water)),
+          loss: totalLoss(ranked),
+          investigateLoss,
+          decided: ranked.filter((r) => decisions.has(r.id)).length,
+          alerts: ranked.length - byStatus['Pode esperar'],
+          byStatus,
+        },
+        fields: summarizeFields(ranked, decisions).map((f) => ({
+          ...f,
+          petroleum: r6(f.petroleum),
+          water: r6(f.water),
+          bsw: r6n(f.bsw),
+          uptime: r6n(f.uptime),
+          healthy: r6(f.healthy),
+          series: f.series.map(r6),
+        })),
+        topLosses: ranked
+          .map((r, i) => [r, i] as const)
+          .filter(([r]) => r.loss > 0)
+          .slice(0, TOP_LOSSES)
+          .map(([r, i]) => toItem(r, i + 1, decisions)),
+        firstWellId: ranked[0]?.id ?? null,
+      }
+    },
+
+    /** Lista leve (código, campo e posição) de todos os poços da fila, para seletores. */
+    wellOptions(q: QueueScopeQuery) {
+      return { data: rankedFor(toScope(q)).map((r, i) => ({ wellId: r.id, field: r.well.field, rank: i + 1 })) }
+    },
+
+    detail(q: QueueScopeQuery, wellId: string): QueueWellDetail {
+      const scope = toScope(q)
+      const ranked = rankedFor(scope)
+      const index = ranked.findIndex((r) => r.id.toLowerCase() === wellId.toLowerCase())
+      if (index < 0) throw HttpError.notFound(`O poço ${wellId} não está na fila de ${scope.operator}${scope.field ? ' · ' + scope.field : ''}.`)
+      const r = ranked[index]!
+      return {
+        ...toItem(r, index + 1, decisionsRepo.map()),
+        contract: r.well.contract,
+        stream: r.well.stream,
+        installationType: r.well.installationType,
+        ownFactor: r6n(r.ownFactor),
+        series: r.series.map((s) => ({ ...s, petroleum: r6n(s.petroleum), water: r6n(s.water), uptime: r6n(s.uptime) })),
+        peers: {
+          ...r.peers,
+          petroleum: r6n(r.peers.petroleum),
+          bsw: r6n(r.peers.bsw),
+          uptime: r6n(r.peers.uptime),
+          factor: r6n(r.peers.factor),
+        },
+        queueSize: ranked.length,
+      }
+    },
+
+    /** Vizinhos de um poço (qualquer operadora): outras operadoras da mesma bacia, no mês da fila. */
+    neighbors(wellId: string, page: number, pageSize: number): NeighborsResponse {
+      const { dataset } = current()
+      const well = dataset.wells.find((w) => w.id.toLowerCase() === wellId.toLowerCase())
+      const period = dataset.periods.at(-1)
+      if (!well || !period) throw HttpError.notFound(`Poço ${wellId} não encontrado.`)
+      const previous = dataset.periods.length > 1 ? dataset.periods.at(-2)! : null
+      const peers = basinPeers(dataset, well)
+      const start = (page - 1) * pageSize
+      return {
+        wellId: well.id,
+        operator: well.operator,
+        basin: well.basin,
+        period,
+        previousPeriod: previous,
+        operators: summarizeOperators(dataset, well.basin).map((o) => ({
+          ...o,
+          petroleum: r6(o.petroleum),
+          perWell: r6n(o.perWell),
+          bsw: r6n(o.bsw),
+          uptime: r6n(o.uptime),
+        })),
+        peers: {
+          data: peers.slice(start, start + pageSize).map((p) => {
+            const m = p.months[period]!
+            const before = previous ? (p.months[previous]?.petroleum ?? 0) : 0
+            return {
+              wellId: p.id,
+              operator: p.operator,
+              field: p.field,
+              petroleum: r6(m.petroleum),
+              bsw: r6n(bswOf(m.petroleum, m.water)),
+              uptime: r6(uptimeOf(m.hours, period)),
+              change: before > 0 ? r6(m.petroleum / before - 1) : null,
+            }
+          }),
+          meta: pagination(peers.length, page, pageSize),
+        },
+      }
+    },
+
+    fields(operator: string) {
+      return { data: fieldsOf(current().dataset, operator) }
+    },
+
+    exportCsv(q: QueueScopeQuery): { fileName: string; content: string } {
+      const scope = toScope(q)
+      const decisions = decisionsRepo.map()
+      const items = rankedFor(scope).map((r, i) => toItem(r, i + 1, decisions))
+      const slug = (scope.operator + (scope.field ? '-' + scope.field : ''))
+        .normalize('NFKD')
+        .replace(/[^\w]+/g, '-')
+        .toLowerCase()
+      return { fileName: `ruma-fila-${slug}-${meta(scope).period ?? 'vazia'}.csv`, content: queueCsv(items) }
+    },
+  }
+}
+
+export type QueueService = ReturnType<typeof createQueueService>

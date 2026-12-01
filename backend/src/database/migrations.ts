@@ -57,6 +57,30 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_well_production_source_file     ON well_production (source_file_id);
     `,
   },
+  {
+    version: 2,
+    name: 'decisões, arquivos substituídos e versão dos dados',
+    sql: `
+      -- Arquivo cujos meses foram todos substituídos por outro: fica registrado (para não voltar na próxima carga).
+      ALTER TABLE source_files ADD COLUMN superseded_at TEXT;
+
+      -- Decisão da triagem sobre um poço (uma por poço).
+      CREATE TABLE decisions (
+        well_id    TEXT PRIMARY KEY,
+        status     TEXT NOT NULL CHECK (status IN ('Visita marcada', 'Visitado', 'Descartado')),
+        note       TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 500),
+        period     TEXT,
+        decided_at TEXT NOT NULL
+      );
+
+      -- Chave e valor da aplicação. data_version muda a cada alteração na produção, para invalidar o cache da fila.
+      CREATE TABLE app_meta (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+      INSERT INTO app_meta (key, value) VALUES ('data_version', '1');
+    `,
+  },
 ]
 
 export function runMigrations(db: DatabaseSync): number[] {

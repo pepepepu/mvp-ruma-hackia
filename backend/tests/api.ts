@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
-import { importAnpFile } from '../src/seed/importer.ts'
+import { readDataVersion } from '../src/database/data-version.ts'
+import { importAnpFile, removePeriod } from '../src/seed/importer.ts'
 import { anpCsv, memoryDb, startApp } from './support/helpers.ts'
 
 describe('carga dos CSVs', () => {
@@ -13,15 +14,35 @@ describe('carga dos CSVs', () => {
     assert.match(again.reason!, /a\.csv/)
   })
 
-  it('um mês reimportado substitui o anterior por completo e remove o arquivo órfão', () => {
+  it('um mês reimportado substitui o anterior por completo e marca o arquivo antigo como substituído', () => {
     const db = memoryDb()
-    importAnpFile(db, 'v1.csv', anpCsv([{ well: 'P-1', period: '2026/10', oil: '5' }, { well: 'P-2', period: '2026/10', oil: '7' }]))
+    const v1 = anpCsv([{ well: 'P-1', period: '2026/10', oil: '5' }, { well: 'P-2', period: '2026/10', oil: '7' }])
+    importAnpFile(db, 'v1.csv', v1)
     const r = importAnpFile(db, 'v2.csv', anpCsv([{ well: 'P-1', period: '2026/10', oil: '9' }]))
     assert.deepEqual(r.replacedPeriods, ['2026-10'])
     const rows = db.prepare('SELECT well_id, petroleum FROM well_production ORDER BY well_id').all()
     assert.deepEqual(rows.map((x) => [x.well_id, x.petroleum]), [['P-1', 9]], 'P-2 sai porque não está na versão nova')
-    const files = db.prepare('SELECT file_name FROM source_files').all()
-    assert.deepEqual(files.map((f) => f.file_name), ['v2.csv'])
+    const files = db.prepare('SELECT file_name, superseded_at IS NOT NULL AS superseded FROM source_files ORDER BY id').all()
+    assert.deepEqual(files.map((f) => [f.file_name, f.superseded]), [['v1.csv', 1], ['v2.csv', 0]])
+
+    // Na próxima carga, a versão antiga (ainda na pasta) não pode voltar a valer.
+    const again = importAnpFile(db, 'v1.csv', v1)
+    assert.equal(again.status, 'skipped')
+    assert.match(again.reason!, /substituído/)
+    assert.equal(db.prepare("SELECT petroleum FROM well_production WHERE well_id = 'P-1'").get()!.petroleum, 9)
+  })
+
+  it('remover um mês apaga os registros e libera o arquivo para ser importado de novo', () => {
+    const db = memoryDb()
+    const csv = anpCsv([{ well: 'P-1', period: '2026/09', oil: '5' }])
+    importAnpFile(db, 'set.csv', csv)
+    importAnpFile(db, 'out.csv', anpCsv([{ well: 'P-1', period: '2026/10', oil: '6' }]))
+    const version = readDataVersion(db)
+    assert.equal(removePeriod(db, '2026-09'), 1)
+    assert.equal(removePeriod(db, '2026-09'), 0, 'mês que não existe: nada a remover')
+    assert.ok(readDataVersion(db) > version, 'a versão dos dados muda para a fila ser recalculada')
+    assert.deepEqual(db.prepare('SELECT DISTINCT period FROM well_production').all().map((r) => r.period), ['2026-10'])
+    assert.equal(importAnpFile(db, 'set.csv', csv).status, 'imported')
   })
 
   it('um arquivo inválido não grava nada', () => {

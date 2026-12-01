@@ -1,0 +1,127 @@
+import styled from 'styled-components'
+import { getNeighbors, getQueueWell, getWellOptions } from '../api/ruma'
+import type { NeighborWell } from '../api/types'
+import { useApiData, usePage } from '../api/useApiData'
+import { Card, CardMessage, TableCard } from '../components/cards'
+import { SelectField } from '../components/forms'
+import { MainScreenTemplate, NoDataState } from '../components/screen'
+import { BarList, Meter } from '../components/viz'
+import { bbl, fmt, pct, share } from '../domain/format'
+import { useRuma } from '../state/useRuma'
+import { theme as t } from '../theme/tokens'
+
+const Grid = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 16px;
+  align-items: start;
+  @media (max-width: 1100px) { grid-template-columns: 1fr; }
+`
+const Compare = styled.div`
+  display: grid;
+  gap: 18px;
+  .big { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .big div { padding: 14px; border-radius: 12px; background: ${t.color.surfaceAlt}; border: 1px solid ${t.color.borderSoft}; }
+  .big small { display: block; font-size: 12px; color: ${t.color.muted}; }
+  .big b { display: block; margin-top: 4px; font-size: 22px; letter-spacing: -0.03em; color: ${t.color.text}; }
+  .big div:first-child b { color: ${t.color.primaryText}; }
+`
+const PAGE_SIZE = 10
+
+export function NeighborsPage() {
+  const { hasData, status, error, currentId, select, reload, loadedAt, settings, version } = useRuma()
+  const [page, setPage] = usePage(currentId ?? '')
+
+  const options = useApiData(settings.operator ? (signal) => getWellOptions(settings, signal) : null, [settings.operator, settings.field, version])
+  const detail = useApiData(currentId ? (signal) => getQueueWell(settings, currentId, signal) : null, [currentId, settings.operator, settings.field, version])
+  const neighbors = useApiData(currentId ? (signal) => getNeighbors(currentId, page, PAGE_SIZE, signal) : null, [currentId, page, version])
+
+  const r = detail.data?.wellId === currentId ? detail.data : undefined
+  const nb = neighbors.data?.wellId === currentId ? neighbors.data : undefined
+  const multi = !!nb?.previousPeriod
+
+  return (
+    <MainScreenTemplate
+      icon="peers"
+      eyebrow="Operação"
+      title="Vizinhos comparáveis"
+      subtitle={r ? `Poços de outras operadoras na bacia ${r.basin}, comparados com ${r.wellId}.` : 'Compare um poço com outras operadoras da mesma bacia.'}
+      onRefresh={reload}
+      updatedAt={loadedAt}
+      status={status}
+      error={error}
+      empty={(!hasData || !currentId) && <NoDataState />}
+      actions={!!options.data?.data.length && currentId && (
+        <SelectField
+          icon="well"
+          aria-label="Poço de referência"
+          value={currentId}
+          onChange={(e) => select(e.target.value)}
+          options={options.data.data.map((w) => ({ value: w.wellId, label: `${w.rank}º · ${w.wellId} · ${w.field}` }))}
+        />
+      )}
+    >
+      {!r || !nb ? (
+        <Card title={currentId ?? 'Poço'} icon="well" reveal={false}>
+          <CardMessage>{detail.error ?? neighbors.error ?? 'Carregando vizinhos…'}</CardMessage>
+        </Card>
+      ) : (
+        <>
+          <Grid data-reveal>
+            <Card title={r.wellId} eyebrow="Seu poço × bacia" subtitle={`${r.field} · ${settings.operator}`} icon="well" reveal={false}>
+              <Compare>
+                <div className="big">
+                  <div><small>Petróleo do poço</small><b>{bbl(r.petroleum)} bbl/d</b></div>
+                  <div><small>Mediana dos vizinhos</small><b>{r.peers.petroleum === null ? '—' : bbl(r.peers.petroleum) + ' bbl/d'}</b></div>
+                </div>
+                <Meter label="Tempo produzindo" value={r.uptime} display={share(r.uptime)} reference={r.peers.uptime} referenceLabel={`Vizinhos: ${share(r.peers.uptime)}`} tone={r.peers.uptime !== null && r.uptime < r.peers.uptime - 0.2 ? 'amber' : 'primary'} />
+                <Meter label="Água no fluido (BSW)" value={r.bsw} display={share(r.bsw)} reference={r.peers.bsw} referenceLabel={`Vizinhos: ${share(r.peers.bsw)}`} tone={r.bsw !== null && r.peers.bsw !== null && r.bsw - r.peers.bsw >= 0.15 ? 'amber' : 'primary'} />
+                {r.peers.factor !== null && (
+                  <Meter label="Variação no mês" value={0.5 + (r.previous ? r.petroleum / r.previous - 1 : 0)} display={r.previous ? pct(r.petroleum / r.previous - 1) : '—'} reference={0.5 + r.peers.factor - 1} referenceLabel={`Vizinhos: ${pct(r.peers.factor - 1)}`} />
+                )}
+              </Compare>
+            </Card>
+            <Card title={`Operadoras na bacia ${nb.basin}`} subtitle="Petróleo total no mês (bbl/dia), mediana por poço e BSW" icon="operator" reveal={false}>
+              <BarList
+                items={nb.operators.slice(0, 8).map((o) => ({
+                  key: o.operator,
+                  label: o.operator,
+                  value: o.petroleum,
+                  display: bbl(o.petroleum, 0),
+                  highlight: o.operator === settings.operator,
+                  detail: `${fmt(o.wells)} poços · ${o.perWell === null ? '—' : bbl(o.perWell)} bbl/d por poço · BSW ${share(o.bsw)} · operação ${share(o.uptime)}`,
+                }))}
+              />
+            </Card>
+          </Grid>
+          <div data-reveal>
+            <TableCard
+              title="Vizinhos mais parecidos"
+              subtitle={`${fmt(nb.peers.meta.total)} poços de outras operadoras, ordenados pela produção mais próxima de ${r.wellId}`}
+              icon="peers"
+              table={{
+                rows: nb.peers.data,
+                rowKey: (w) => w.wellId,
+                noun: 'vizinhos',
+                pageSize: PAGE_SIZE,
+                total: nb.peers.meta.total,
+                page,
+                onPageChange: setPage,
+                loading: neighbors.loading,
+                columns: [
+                  { id: 'id', header: 'Poço', cell: (w) => <strong>{w.wellId}</strong> },
+                  { id: 'op', header: 'Operador', cell: (w) => w.operator },
+                  { id: 'field', header: 'Campo', cell: (w) => w.field, muted: true },
+                  { id: 'oil', header: 'Petróleo (bbl/d)', align: 'right', cell: (w) => bbl(w.petroleum) },
+                  { id: 'bsw', header: 'BSW', align: 'right', cell: (w) => share(w.bsw) },
+                  { id: 'up', header: 'Tempo produzindo', align: 'right', cell: (w) => share(w.uptime) },
+                  ...(multi ? [{ id: 'var', header: 'Variação', align: 'right' as const, cell: (w: NeighborWell) => (w.change === null ? '—' : pct(w.change)) }] : []),
+                ],
+              }}
+            />
+          </div>
+        </>
+      )}
+    </MainScreenTemplate>
+  )
+}
