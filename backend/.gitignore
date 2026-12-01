@@ -1,0 +1,4 @@
+node_modules
+.env
+# Banco SQLite local (recriado e preenchido a partir dos CSVs ao subir o backend)
+data/

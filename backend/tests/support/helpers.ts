@@ -1,0 +1,49 @@
+import type { AddressInfo } from 'node:net'
+import { createApp } from '../../src/app.ts'
+import { openDatabase, type Database } from '../../src/database/connection.ts'
+import { silentLogger } from '../../src/shared/logger.ts'
+
+export const HEADER =
+  'Estado;Bacia;Nome Poço ANP;Nome Poço Operador;Campo;Operador;Número do Contrato;Período;Óleo (bbl/dia);Condensado (bbl/dia);Petróleo (bbl/dia);Gás Natural (Mm³/dia) Assoc;Gás Natural (Mm³/dia) N Assoc;Gás Natural (Mm³/dia) Total;Volume Gás Royalties (m³/mês);Água (bbl/dia);Instalação Destino;Tipo Instalação;Tempo de Produção (hs por mês);Período da Carga;Corrente;Grau API;Data de atualização'
+
+export interface Line {
+  well: string
+  period: string // AAAA/MM, como a ANP exporta
+  oil: string
+  water?: string
+  hours?: string
+  field?: string
+  operator?: string
+  basin?: string
+  state?: string
+}
+
+/** Monta um CSV no formato da ANP e devolve os bytes em Latin-1, como o arquivo real. */
+export function anpCsv(lines: Line[]): Uint8Array {
+  const body = lines.map((l) =>
+    [
+      l.state ?? 'Bahia', l.basin ?? 'Recôncavo', l.well, l.well, l.field ?? 'CAMPO A', l.operator ?? 'Operadora X', '123', l.period,
+      l.oil, '0', l.oil, ',5', '0', ',5', '10', l.water ?? '0', 'Estação', 'INSTALACAO', l.hours ?? '720', '2020/01', 'Corrente', '30,5', '01/12/2026',
+    ].join(';'),
+  )
+  return Buffer.from([HEADER, ...body].join('\r\n'), 'latin1')
+}
+
+export function memoryDb(): Database {
+  return openDatabase(':memory:')
+}
+
+/** Sobe o app numa porta livre e devolve uma função get(path) → { status, body }. */
+export async function startApp(db: Database) {
+  const server = createApp({ db, logger: silentLogger }).listen(0)
+  await new Promise<void>((resolve) => server.once('listening', () => resolve()))
+  const { port } = server.address() as AddressInfo
+  return {
+    async get(path: string): Promise<{ status: number; body: any }> {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`)
+      const type = res.headers.get('content-type') ?? ''
+      return { status: res.status, body: type.includes('json') ? await res.json() : await res.text() }
+    },
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  }
+}

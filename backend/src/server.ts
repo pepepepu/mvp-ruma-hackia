@@ -1,0 +1,35 @@
+/**
+ * Ponto de entrada: abre o banco, roda as migrações, faz a carga dos CSVs e sobe a API.
+ * `npm run dev` (com recarga) ou `npm start`.
+ */
+import { createApp } from './app.ts'
+import { loadEnv } from './config/env.ts'
+import { openDatabase } from './database/connection.ts'
+import { seedFromDirectory } from './seed/importer.ts'
+import { logger } from './shared/logger.ts'
+
+const env = loadEnv()
+
+logger.info(`Banco SQLite: ${env.databasePath}`)
+const db = openDatabase(env.databasePath)
+
+if (env.seedOnStart) {
+  logger.info(`Carga inicial a partir de ${env.dataDir}`)
+  seedFromDirectory(db, env.dataDir, logger)
+} else logger.info('Carga inicial desligada (SEED_ON_START=false).')
+
+const app = createApp({ db, corsOrigin: env.corsOrigin, logger })
+const server = app.listen(env.port, () => {
+  logger.info(`API no ar em http://localhost:${env.port} · documentação em http://localhost:${env.port}/docs`)
+})
+
+function shutdown(signal: string) {
+  logger.info(`${signal} recebido, encerrando…`)
+  server.close(() => {
+    db.close()
+    process.exit(0)
+  })
+  setTimeout(() => process.exit(1), 5000).unref()
+}
+process.on('SIGINT', () => shutdown('SIGINT'))
+process.on('SIGTERM', () => shutdown('SIGTERM'))
