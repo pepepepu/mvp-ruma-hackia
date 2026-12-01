@@ -80,20 +80,22 @@ describe('curva de declínio explícita', () => {
     assert.ok(Math.abs(r.curve!.factor - 1) < 1e-9)
   })
 
-  it('com o padrão (fator máximo 1), um poço que subiu não projeta alta', () => {
-    const r = run([well('A', 'Op', [50, 50, 100, 100, 100, 100]), ...peers([80, 90, 100])])
+  it('com o padrão (fator máximo 1), um poço que subiu aos poucos não projeta alta', () => {
+    const r = run([well('A', 'Op', [80, 88, 97, 107, 118, 130]), ...peers([80, 90, 100])])
     assert.equal(r.curve!.factor, 1)
     assert.ok(r.curve!.clamped)
     assert.ok(r.dev! > 0, 'a vazão atual está acima da curva limitada')
     assert.equal(r.state, 'Pode esperar')
   })
 
-  it('sem meses suficientes, usa o último mês válido × variação dos parecidos', () => {
-    const r = run([well('A', 'Op', [0, 0, 0, 0, 100, 100]), ...peers([80, 90, 100])])
+  it('poço maduro sem meses suficientes usa o último mês válido × variação dos parecidos', () => {
+    const r = run([well('A', 'Op', [100, 0, 0, 0, 100, 100]), ...peers([80, 90, 100])])
     assert.equal(r.curve, null)
+    assert.equal(r.age, null, 'já produzia no primeiro mês do banco: idade desconhecida, conta como maduro')
     assert.equal(r.expectedSource, 'previous')
     assert.equal(r.peers.factor, 1)
     assert.equal(r.expectedRate, 100)
+    assert.equal(r.confianca, 'normal')
   })
 })
 

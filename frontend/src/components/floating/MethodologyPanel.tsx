@@ -15,7 +15,7 @@ type P = (key: Parameters<typeof paramText>[1]) => string
 
 const steps = (p: P, band: string): Step[] => [
   { icon: 'data', title: 'Produção normalizada', text: 'A média diária da ANP é dividida pela fração do mês em que o poço operou. Assim, horas paradas não se confundem com perda de vazão.', formula: 'vazão = petróleo ÷ tempo produzindo' },
-  { icon: 'trend', title: 'Curva de declínio', text: `Exponencial ajustada nos últimos ${p('trendWindow')} válidos do poço (com operação a partir de ${p('rateMinUptime')}). Com menos de ${p('curveMinMonths')}, usa o último mês válido corrigido pelos poços parecidos.`, formula: 'q(t) = qi × fator^t' },
+  { icon: 'trend', title: 'Curva de declínio', text: `Exponencial ajustada nos últimos ${p('trendWindow')} válidos do poço (com operação a partir de ${p('rateMinUptime')}), sempre a partir do pico: em poço com menos de ${p('youngMonths')} de produção os meses antes do pico são a subida inicial e ficam fora, e uma alta de vazão acima de ${p('jumpThreshold')} entre dois meses (retomada ou intervenção) reinicia o ajuste. Precisa de ${p('curveMinMonths')} a partir do pico. Poço com menos de ${p('newMonths')} de produção, ou sem esses meses, não usa curva própria: o esperado é o pico dele × a mediana dos poços parecidos de mesma idade (curva-tipo, de ao menos ${p('minPeers')}, da bacia ou do estado; pode incluir a mesma operadora). Sem essa referência, fica "Sem referência".`, formula: 'q(t) = qi × fator^t  ·  esperado = pico × mediana r(k)' },
   { icon: 'peers', title: 'Poços parecidos', text: `Outra operadora, mesma bacia, produzindo no mês ou no anterior, com vazão base entre a do poço ÷ ${band} e × ${band}. Com menos de ${p('minPeers')}, alarga para a bacia inteira e depois para o estado.`, formula: 'mediana(tempo produzindo, BSW)' },
   { icon: 'clock', title: 'Desvio e parada', text: 'O desvio compara a vazão real com a da curva. As horas paradas são medidas contra o tempo de operação normal dos poços parecidos.', formula: 'vazão real ÷ vazão esperada − 1' },
 ]
@@ -102,9 +102,10 @@ export function MethodologyPanel({ onClose }: { onClose: () => void }) {
               <span style={{ left: '55.5%' }}>−{p('observeDrop')}</span>
             </div>
             <ul>
-              <li><Badge status="Investigar" /> vazão {p('investigateDrop')} ou mais abaixo da curva, parou de produzir, ou operou menos de {p('uptimeInvestigate')} do mês ficando {p('uptimeGap')} abaixo dos parecidos (com perda)</li>
-              <li><Badge status="Observar" /> vazão entre {p('observeDrop')} e {p('investigateDrop')} abaixo da curva, ou tempo produzindo {p('uptimeGap')} abaixo dos parecidos</li>
+              <li><Badge status="Investigar" /> vazão {p('investigateDrop')} ou mais abaixo da curva, parou de produzir, ou operou menos de {p('uptimeInvestigate')} do mês ficando {p('uptimeGap')} abaixo dos parecidos (com perda). Com confiança baixa, só com vazão {p('typeCurveDrop')} ou mais abaixo da curva-tipo</li>
+              <li><Badge status="Observar" /> vazão entre {p('observeDrop')} e {p('investigateDrop')} abaixo da curva, ou tempo produzindo {p('uptimeGap')} abaixo dos parecidos. É o máximo para poço com confiança baixa</li>
               <li><Badge status="Pode esperar" /> dentro do esperado</li>
+              <li><Badge status="Sem referência" /> poço novo sem parecidos de mesma idade suficientes: sem R$ em risco, no fim da fila e fora de "Para investigar"</li>
             </ul>
           </Scale>
         </section>
@@ -113,7 +114,11 @@ export function MethodologyPanel({ onClose }: { onClose: () => void }) {
           <h3>R$ em risco e ordem da fila</h3>
           <Loss>
             <div className="formula">[(esperada − real) <i>×</i> operado <i>+</i> esperada <i>×</i> parado além do normal] <i>×</i> {p('lossDays')} <i>×</i> {p('barrelPrice')}</div>
-            <small className="muted">Vazões em bbl por dia produzido; tempos em fração do mês. Sem produção no mês anterior, só as horas paradas contam, limitadas a {p('downtimeCap')} a produção do mês. A fila vai do maior para o menor R$ em risco. {parameters.values.barrelPriceNote}</small>
+            <small className="muted">Vazões em bbl por dia produzido; tempos em fração do mês. Sem produção no mês anterior, só as horas paradas contam, limitadas a {p('downtimeCap')} a produção do mês. A fila vai do maior para o menor R$ em risco ajustado. {parameters.values.barrelPriceNote}</small>
+          </Loss>
+          <Loss style={{ marginTop: 10 }}>
+            <div className="formula">R$ em risco ajustado <i>=</i> R$ em risco <i>×</i> peso <i>(1 normal · {p('confidenceWeight')} baixa)</i></div>
+            <small className="muted">Confiança baixa: poço com menos de {p('newMonths')} de produção, esperado pela curva-tipo dos parecidos, ou ajuste com só {p('curveMinMonths')}. O peso serve só para ordenar: a tela sempre mostra o R$ em risco inteiro, e as contagens do topo somam esse valor inteiro.</small>
           </Loss>
         </section>
 

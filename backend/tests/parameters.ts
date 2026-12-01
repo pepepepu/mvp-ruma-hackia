@@ -29,6 +29,11 @@ describe('parâmetros: padrões', () => {
       rateMinUptime: 0.25,
       similarBand: 2,
       trendAlertFactor: 0.97,
+      youngMonths: 12,
+      newMonths: 6,
+      jumpThreshold: 0.3,
+      confidenceWeight: 0.5,
+      typeCurveInvestigate: -0.3,
     })
   })
 

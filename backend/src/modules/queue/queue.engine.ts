@@ -46,6 +46,16 @@ export interface EngineParams {
   similarBand: number
   /** Curva com fator abaixo deste gera o motivo "declínio" (0,97 = queda de 3% ao mês). */
   trendAlertFactor: number
+  /** Idade (meses de produção) abaixo da qual o poço é jovem: o ajuste da curva parte do pico. */
+  youngMonths: number
+  /** Idade abaixo da qual o poço é novo: sem curva própria, usa a curva-tipo dos parecidos, com confiança baixa. */
+  newMonths: number
+  /** Salto de vazão (fração, 0,3 = +30%) entre dois meses válidos seguidos que reinicia o ajuste da curva. */
+  jumpThreshold: number
+  /** Peso do R$ em risco na ordem da fila quando a confiança é baixa (1 = igual aos demais). */
+  confidenceWeight: number
+  /** Com confiança baixa, só vai para Investigar com vazão este tanto abaixo da curva-tipo (negativo: −0,3 = 30% abaixo). */
+  typeCurveInvestigate: number
 }
 
 export interface MonthRecord {
@@ -83,15 +93,15 @@ export interface Scope {
   field: string
 }
 
-export type AlertState = 'Investigar' | 'Observar' | 'Pode esperar'
+export type AlertState = 'Investigar' | 'Observar' | 'Pode esperar' | 'Sem referência'
 export type DecisionStatus = 'Visita marcada' | 'Visitado' | 'Descartado'
 export type Status = AlertState | DecisionStatus
 
-export const ALERT_STATES: AlertState[] = ['Investigar', 'Observar', 'Pode esperar']
+export const ALERT_STATES: AlertState[] = ['Investigar', 'Observar', 'Pode esperar', 'Sem referência']
 export const DECISION_STATUSES: DecisionStatus[] = ['Visita marcada', 'Visitado', 'Descartado']
 export const STATUSES: Status[] = [...ALERT_STATES, ...DECISION_STATUSES]
 
-export type ReasonKind = 'stopped' | 'downtime' | 'drop' | 'water' | 'trend'
+export type ReasonKind = 'stopped' | 'downtime' | 'drop' | 'water' | 'trend' | 'confidence'
 
 export interface Reason {
   kind: ReasonKind
@@ -128,12 +138,37 @@ export interface DeclineCurve {
 }
 
 /**
+ * Curva-tipo dos poços parecidos com a mesma idade: mediana, entre os candidatos, da vazão de cada mês depois do
+ * pico dividida pela vazão do próprio pico. A vazão esperada é o pico do poço × a mediana no mês atual.
+ */
+export interface TypeCurve {
+  /** Candidatos que entraram e onde foram buscados (bacia; estado quando a bacia tinha poucos). */
+  count: number
+  scope: 'basin' | 'state'
+  /** Pico do poço avaliado e meses entre ele e o mês da fila. */
+  peak: string
+  peakRate: number
+  months: number
+  /** Mediana de r(k) no mês da fila. */
+  ratio: number
+  /** Vazão esperada = pico × ratio. */
+  rate: number
+  /** Curva-tipo em cada mês, do pico até o mês da fila: pico × mediana de r(k). */
+  points: { period: string; rate: number }[]
+}
+
+/** Como o ajuste foi montado: normal (últimos meses), a partir do pico de um poço jovem, ou a partir de um salto. */
+export type FitRestart = 'young' | 'jump'
+
+/**
  * De onde vem a vazão esperada:
  * - curve: curva de declínio do próprio poço;
  * - previous: último mês válido × variação dos poços parecidos (histórico curto demais para a curva);
- * - current: sem produção no mês anterior; a própria vazão do mês, que só mede as horas paradas.
+ * - current: sem produção no mês anterior; a própria vazão do mês, que só mede as horas paradas;
+ * - typical: poço novo ou com pouco histórico após o pico; pico do poço × curva-tipo dos parecidos com a mesma idade.
  */
-export type ExpectedSource = 'curve' | 'previous' | 'current'
+export type ExpectedSource = 'curve' | 'previous' | 'current' | 'typical'
+export type Confidence = 'normal' | 'baixa'
 
 /**
  * Como os poços parecidos foram escolhidos, do mais estrito ao mais largo:
@@ -180,6 +215,15 @@ export interface RankedWell {
   /** Fração do mês que o poço deveria operar (mediana dos parecidos, limitada). */
   targetUptime: number
   curve: DeclineCurve | null
+  /** Curva-tipo dos parecidos com a mesma idade, quando é ela a base do esperado. */
+  typical: TypeCurve | null
+  /** Meses de produção até o mês da fila (início = primeiro mês válido com petróleo); null quando já produzia no 1º mês do banco. */
+  age: number | null
+  /** Mês do pico, quando o ajuste partiu dele (poço jovem ou salto); os meses antes dele ficam fora do ajuste. */
+  peakPeriod: string | null
+  fitRestart: FitRestart | null
+  confianca: Confidence
+  motivo_confianca: string | null
   ownFactor: number | null
   /** Desvio da vazão por dia produzido frente à esperada. */
   dev: number | null
@@ -188,6 +232,8 @@ export interface RankedWell {
   lossBbl: number
   /** R$ em risco no mês. */
   loss: number
+  /** R$ em risco × peso da confiança. Só ordena a fila; a tela mostra o `loss`. */
+  adjustedLoss: number
   state: AlertState
   reasons: Reason[]
   series: SeriesPoint[]
@@ -195,8 +241,11 @@ export interface RankedWell {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+/** 2026-08 → "ago/26". */
+const monthText = (period: string) => `${MONTHS[Number(period.slice(5, 7)) - 1]}/${period.slice(2, 4)}`
 const fmt1 = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
-const rank = (s: AlertState) => (s === 'Investigar' ? 0 : s === 'Observar' ? 1 : 2)
+const rank = (s: AlertState) => (s === 'Investigar' ? 0 : s === 'Observar' ? 1 : s === 'Pode esperar' ? 2 : 3)
 
 export function median(values: number[]): number | null {
   if (!values.length) return null
@@ -287,6 +336,133 @@ export function fitDeclineCurve(history: RatePoint[], periods: string[], target:
     to: periods[pts.at(-1)!.index]!,
     months: n,
     points,
+  }
+}
+
+export interface FitSelection {
+  /** Meses que entram no ajuste, em ordem. */
+  points: RatePoint[]
+  /** Pico do trecho, quando o ajuste parte dele (poço jovem ou salto); null no caso normal. */
+  peak: RatePoint | null
+  restart: FitRestart | null
+}
+
+/**
+ * Escolhe os meses do ajuste da curva (RN-53).
+ * - Poço maduro sem salto: os últimos `trendWindow` meses válidos, como sempre.
+ * - Poço jovem: dentro dessa janela, só do pico em diante. Os meses antes dele são a subida inicial.
+ * - Qualquer poço com salto de vazão > `jumpThreshold` entre dois meses válidos seguidos (retomada ou intervenção):
+ *   o ajuste começa no salto mais recente, ou no pico depois dele.
+ * O pico é o mês de maior vazão entre os meses do trecho; o mês da fila nunca entra (`history` termina antes dele).
+ */
+export function selectFitPoints(history: RatePoint[], young: boolean, p: EngineParams): FitSelection {
+  const from = Math.max(0, history.length - p.trendWindow)
+  let jump = -1
+  for (let i = Math.max(1, from); i < history.length; i++) if (history[i]!.rate > history[i - 1]!.rate * (1 + p.jumpThreshold)) jump = i
+  if (!young && jump < 0) return { points: history.slice(from), peak: null, restart: null }
+  const segment = history.slice(jump >= 0 ? jump : from)
+  let top = 0
+  segment.forEach((pt, i) => {
+    if (pt.rate > segment[top]!.rate) top = i
+  })
+  const points = segment.slice(top)
+  return { points, peak: points[0] ?? null, restart: young ? 'young' : 'jump' }
+}
+
+/** Nome do período (AAAA-MM) de um número de mês de calendário (monthNumber). */
+const periodOfMonth = (t: number) => `${Math.floor((t - 1) / 12)}-${String(((t - 1) % 12) + 1).padStart(2, '0')}`
+
+/** Vida de um poço no banco: meses válidos, início de produção e se o início é conhecido. */
+interface Life {
+  rates: RatePoint[]
+  byMonth: Map<number, RatePoint>
+  /** Mês de calendário do início de produção (primeiro mês válido com petróleo); null sem produção. */
+  startT: number | null
+  /** Já produzia no primeiro mês do banco: o início de produção é anterior e a idade não é conhecida. */
+  censored: boolean
+}
+
+function lifeOf(w: AnpWell, periods: string[], p: EngineParams): Life {
+  const rates = validRates(w, periods, periods.length, p)
+  const firstProduced = periods.findIndex((per) => (w.months[per]?.petroleum ?? 0) > 0)
+  const censored = firstProduced === 0
+  const first = rates[0]
+  const startT = firstProduced < 0 ? null : first ? first.t : monthNumber(periods[firstProduced]!)
+  return { rates, byMonth: new Map(rates.map((r) => [r.t, r])), startT, censored }
+}
+
+/** Meses de produção até o mês da fila, contando os dois extremos (1 = começou no mês da fila). Infinity: início desconhecido. */
+function ageOf(life: Life, queueT: number): number {
+  return life.censored || life.startT === null ? Infinity : queueT - life.startT + 1
+}
+
+/**
+ * Curva-tipo dos poços com a mesma idade (RN-53).
+ * Candidatos: qualquer poço da bacia (mesmo da mesma operadora, menos o próprio) cujo início de produção é conhecido.
+ * Cada um é visto na mesma idade do poço avaliado: o pico dele é o mês de maior vazão nos primeiros (idade − 1) meses
+ * de produção. Entra se tiver vazão válida k meses depois do próprio pico, onde k = meses do pico do poço até a fila.
+ * r(k) = vazão k meses depois do pico ÷ vazão do pico. Com menos de minPeers candidatos na bacia, vale o estado.
+ */
+export function createTypeCurveIndex(base: Dataset, p: EngineParams) {
+  const q = base.periods.length - 1
+  const queueT = monthNumber(base.periods[q]!)
+  const lives = new Map<AnpWell, Life>()
+  const life = (w: AnpWell) => {
+    let l = lives.get(w)
+    if (!l) lives.set(w, (l = lifeOf(w, base.periods, p)))
+    return l
+  }
+  let known: AnpWell[] | null = null
+  const pools = new Map<string, AnpWell[]>()
+  const poolOf = (scope: 'basin' | 'state', w: AnpWell) => {
+    known ??= base.wells.filter((c) => !life(c).censored && life(c).startT !== null && life(c).rates.length > 0)
+    const key = `${scope}\u0000${scope === 'basin' ? w.basin : w.state}`
+    let list = pools.get(key)
+    if (!list) pools.set(key, (list = known.filter((c) => (scope === 'basin' ? c.basin === w.basin : c.state === w.state))))
+    return list
+  }
+
+  /** r(1..k) de cada candidato com vazão válida em k; o pico dele é buscado nos primeiros (age − 1) meses. */
+  function ratios(list: AnpWell[], self: AnpWell, age: number, k: number): number[][] {
+    const out: number[][] = []
+    for (const c of list) {
+      if (c === self) continue
+      const l = life(c)
+      const last = l.startT! + age - 2
+      let peak: RatePoint | null = null
+      for (const pt of l.rates) {
+        if (pt.t > last) break
+        if (!peak || pt.rate > peak.rate) peak = pt
+      }
+      if (!peak || !l.byMonth.has(peak.t + k)) continue
+      const r: number[] = []
+      for (let j = 1; j <= k; j++) {
+        const at = l.byMonth.get(peak.t + j)
+        r[j] = at ? at.rate / peak.rate : NaN
+      }
+      out.push(r)
+    }
+    return out
+  }
+
+  return {
+    /** Curva-tipo para um poço de idade `age` cujo pico foi `peak`; null com menos de minPeers candidatos (bacia e estado). */
+    reference(w: AnpWell, age: number, peak: RatePoint): TypeCurve | null {
+      const k = queueT - peak.t
+      if (k < 1 || !Number.isFinite(age)) return null
+      for (const scope of ['basin', 'state'] as const) {
+        const rs = ratios(poolOf(scope, w), w, age, k)
+        if (rs.length < p.minPeers) continue
+        const points = [{ period: periodOfMonth(peak.t), rate: peak.rate }]
+        for (let j = 1; j <= k; j++) {
+          const m = median(rs.map((r) => r[j]!).filter((v) => !Number.isNaN(v)))
+          if (m !== null) points.push({ period: periodOfMonth(peak.t + j), rate: peak.rate * m })
+        }
+        const ratio = median(rs.map((r) => r[k]!))!
+        return { count: rs.length, scope, peak: periodOfMonth(peak.t), peakRate: peak.rate, months: k, ratio, rate: peak.rate * ratio, points }
+      }
+      return null
+    },
   }
 }
 
@@ -434,8 +610,11 @@ export function analyze(base: Dataset, scope: Scope, p: EngineParams): RankedWel
   const previous = previousPeriodOf(base.periods)
   const own = base.wells.filter(isProducer).filter((w) => w.operator === scope.operator && (!scope.field || w.fields.includes(scope.field)))
   const peerIndex = createPeerIndex(base, p)
+  const typeIndex = createTypeCurveIndex(base, p)
+  const queueT = monthNumber(period)
+  const lives = new Map<AnpWell, Life>()
 
-  return own
+  const ranked = own
     .map((w): RankedWell => {
       const m = w.months[period]
       const petroleum = m?.petroleum ?? 0
@@ -462,17 +641,36 @@ export function analyze(base: Dataset, scope: Scope, p: EngineParams): RankedWel
       const rate = now?.rate ?? (hours > 0 ? 0 : null)
 
       // Curva de declínio e vazão esperada (RN-53).
+      // Poço jovem ou com salto: a curva parte do pico, e sem meses suficientes vale a curva-tipo dos parecidos.
       const history = validRates(w, base.periods, q, p)
-      const curve = fitDeclineCurve(history, base.periods, q, p)
+      let life = lives.get(w)
+      if (!life) lives.set(w, (life = lifeOf(w, base.periods, p)))
+      const age = ageOf(life, queueT)
+      const young = age < p.youngMonths
+      const isNew = age < p.newMonths
+      const fit = selectFitPoints(history, young, p)
+      let curve: DeclineCurve | null = null
+      let typical: TypeCurve | null = null
       let expectedRate: number | null = null
       let expectedSource: ExpectedSource | null = null
-      if ((prev ?? 0) > 0 && curve) {
-        expectedRate = curve.points.at(-1)!.rate
-        expectedSource = 'curve'
-      } else if ((prev ?? 0) > 0) {
-        const last = history.at(-1)?.rate ?? rateOf(w.months[previous!], previous!)!.rate
-        expectedRate = last * (peers.factor ?? 1)
-        expectedSource = 'previous'
+      let noReference = false
+      if ((prev ?? 0) > 0) {
+        curve = isNew ? null : fitDeclineCurve(fit.points, base.periods, q, p)
+        if (curve) {
+          expectedRate = curve.points.at(-1)!.rate
+          expectedSource = 'curve'
+        } else if (young || fit.restart) {
+          typical = fit.peak && Number.isFinite(age) ? typeIndex.reference(w, age, fit.peak) : null
+          if (typical) {
+            expectedRate = typical.rate
+            expectedSource = 'typical'
+          } else if (Number.isFinite(age)) noReference = true
+        }
+        if (!curve && !typical && !noReference) {
+          const last = history.at(-1)?.rate ?? rateOf(w.months[previous!], previous!)!.rate
+          expectedRate = last * (peers.factor ?? 1)
+          expectedSource = 'previous'
+        }
       } else if (now) {
         expectedRate = now.rate
         expectedSource = 'current'
@@ -480,11 +678,12 @@ export function analyze(base: Dataset, scope: Scope, p: EngineParams): RankedWel
 
       // R$ em risco = vazão abaixo da esperada enquanto operou + horas paradas além do normal dos parecidos (RN-55).
       const target = clamp(peers.uptime ?? p.uptimeTarget, p.uptimeInvestigate, 1)
-      const compared = expectedSource === 'curve' || expectedSource === 'previous'
+      const compared = expectedSource === 'curve' || expectedSource === 'previous' || expectedSource === 'typical'
       const rateLossBbl = compared ? Math.max(0, expectedRate! * operated - petroleum) : 0
       let downtimeLossBbl = expectedRate !== null ? expectedRate * Math.max(0, target - operated) : 0
       if (expectedSource === 'current') downtimeLossBbl = Math.min(downtimeLossBbl, petroleum * p.downtimeCap)
       const lossBbl = rateLossBbl + downtimeLossBbl
+      const loss = Math.round(lossBbl * p.lossDays * p.barrelPrice)
       const dev = compared && rate !== null && operated >= p.rateMinUptime ? rate / expectedRate! - 1 : null
 
       const lowUptime = hours > 0 && uptime < target - p.uptimeGap
@@ -506,7 +705,7 @@ export function analyze(base: Dataset, scope: Scope, p: EngineParams): RankedWel
           kind: 'drop',
           tone: dev <= p.investigateThreshold ? 'amber' : 'primary',
           text:
-            `Vazão por dia produzido ${fmt1(Math.abs(dev) * 100)}% abaixo ${expectedSource === 'curve' ? 'da curva de declínio' : 'do esperado'} ` +
+            `Vazão por dia produzido ${fmt1(Math.abs(dev) * 100)}% abaixo ${expectedSource === 'curve' ? 'da curva de declínio' : expectedSource === 'typical' ? 'da curva-tipo dos poços parecidos' : 'do esperado'} ` +
             `(${fmt1(expectedRate!)} bbl/dia esperados, ${fmt1(rate!)} reais).`,
         })
       if (bsw !== null && peers.bsw !== null && bsw - peers.bsw >= p.waterMargin)
@@ -514,12 +713,57 @@ export function analyze(base: Dataset, scope: Scope, p: EngineParams): RankedWel
       if (curve && curve.factor < p.trendAlertFactor)
         reasons.push({ kind: 'trend', tone: 'neutral', text: `Curva de declínio: queda de ${fmt1(curve.decline * 100)}% ao mês (ajustada em ${curve.months} meses).` })
 
-      const state: AlertState =
+      let state: AlertState =
         stopped || (dev !== null && dev <= p.investigateThreshold) || (lowUptime && uptime < p.uptimeInvestigate && lossBbl > 0)
           ? 'Investigar'
           : (dev !== null && dev <= p.observeThreshold) || lowUptime
             ? 'Observar'
             : 'Pode esperar'
+
+      // Confiança (RN-66): poço novo, curva-tipo ou ajuste no mínimo de meses valem menos que uma curva própria longa.
+      const restricted = fit.restart !== null && (prev ?? 0) > 0
+      let confianca: Confidence = 'normal'
+      let motivo: string | null = null
+      if (isNew) {
+        confianca = 'baixa'
+        motivo = `Poço novo (${age} ${age === 1 ? 'mês' : 'meses'} de produção)`
+      } else if (typical) {
+        confianca = 'baixa'
+        motivo = `Curva-tipo de ${typical.count} poços parecidos`
+      } else if (noReference || (restricted && (!curve || curve.months <= p.curveMinMonths))) {
+        confianca = 'baixa'
+        motivo = 'Ajuste com poucos meses'
+      }
+
+      // Com confiança baixa, a situação máxima é Observar, salvo vazão bem abaixo da curva-tipo dos parecidos.
+      let capped = false
+      if (noReference && !stopped) state = 'Sem referência'
+      else if (confianca === 'baixa' && state === 'Investigar' && !stopped) {
+        let typeDev: number | null = null
+        if (expectedSource === 'typical') typeDev = dev
+        else if (fit.peak && Number.isFinite(age) && rate !== null && operated >= p.rateMinUptime) {
+          const ref = typeIndex.reference(w, age, fit.peak)
+          if (ref) typeDev = rate / ref.rate - 1
+        }
+        if (typeDev === null || typeDev > p.typeCurveInvestigate) {
+          state = 'Observar'
+          capped = true
+        }
+      }
+      if (confianca === 'baixa') {
+        const note = capped ? ' Situação limitada a Observar por baixa confiança.' : ''
+        const text =
+          noReference
+            ? `Sem referência: ${isNew ? `poço novo (${age} ${age === 1 ? 'mês' : 'meses'} de produção)` : 'poucos meses desde o pico'} e poucos poços parecidos com a mesma idade para montar a curva-tipo. O R$ em risco não é calculado e o poço fica no fim da fila.`
+            : isNew
+              ? `Poço novo: ${age} ${age === 1 ? 'mês' : 'meses'} de produção. A queda após o pico é esperada; ` +
+                (typical ? 'comparado à curva-tipo dos parecidos.' : 'sem curva-tipo dos parecidos para comparar.') +
+                note
+              : typical
+                ? `Curva-tipo de ${typical.count} poços parecidos com a mesma idade, a partir do pico de ${monthText(typical.peak)}.${note}`
+                : `Ajuste com poucos meses${curve ? ` (${curve.months} meses desde ${fit.restart === 'jump' ? 'a retomada' : 'o pico'})` : ''}: a curva própria vale menos.${note}`
+        reasons.push({ kind: 'confidence', tone: 'neutral', text })
+      }
 
       return {
         well: w,
@@ -538,19 +782,32 @@ export function analyze(base: Dataset, scope: Scope, p: EngineParams): RankedWel
         expectedSource,
         targetUptime: target,
         curve,
+        typical,
+        age: Number.isFinite(age) ? age : null,
+        peakPeriod: fit.peak ? periodOfMonth(fit.peak.t) : null,
+        fitRestart: fit.peak ? fit.restart : null,
+        confianca,
+        motivo_confianca: motivo,
         ownFactor: curve?.factor ?? null,
         dev,
         rateLossBbl,
         downtimeLossBbl,
         lossBbl,
-        loss: Math.round(lossBbl * p.lossDays * p.barrelPrice),
+        loss,
+        adjustedLoss: Math.round(loss * (confianca === 'baixa' ? p.confidenceWeight : 1)),
         state,
         reasons,
         series,
         peers,
       }
     })
-    .sort((a, b) => b.loss - a.loss || rank(a.state) - rank(b.state) || b.petroleum - a.petroleum || a.id.localeCompare(b.id))
+
+  // Ordem: R$ em risco ajustado pelo peso da confiança (o que a tela mostra continua sendo o R$ em risco inteiro).
+  // Poço sem referência vai para o fim.
+  const last = (r: RankedWell) => (r.state === 'Sem referência' ? 1 : 0)
+  return ranked.sort(
+    (a, b) => last(a) - last(b) || b.adjustedLoss - a.adjustedLoss || rank(a.state) - rank(b.state) || b.petroleum - a.petroleum || a.id.localeCompare(b.id),
+  )
 }
 
 export interface DecisionLike {

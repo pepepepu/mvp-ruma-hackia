@@ -3,7 +3,7 @@ import type { Reason, ReasonKind } from '../../domain/types'
 import { theme as t } from '../../theme/tokens'
 import { Icon, type IconName } from '../Icon'
 
-const ICON: Record<ReasonKind, IconName> = { stopped: 'alert', downtime: 'clock', drop: 'trend', water: 'water', trend: 'trend' }
+const ICON: Record<ReasonKind, IconName> = { stopped: 'alert', downtime: 'clock', drop: 'trend', water: 'water', trend: 'trend', confidence: 'info' }
 
 const List = styled.ul`
   margin: 0;

@@ -60,7 +60,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     keywords: ['esperado', 'esperada', 'sombra', 'tracejada', 'linha tracejada', 'projecao', 'tendencia'],
     answer: [
       'É a vazão por dia produzido que o poço deveria ter no mês, pela curva de declínio dele: q(t) = qi × fator^t, ajustada nos últimos {trendWindow} válidos (com operação a partir de {rateMinUptime}). No detalhe do poço, a curva é a linha tracejada e a vazão real é a linha cheia.',
-      'Com menos de {curveMinMonths} válidos, o esperado é o último mês válido corrigido pela variação dos poços parecidos. Por padrão a curva não projeta alta: um poço que subiu depois de uma intervenção não vira "abaixo do esperado".',
+      'A curva parte do pico: em poço com menos de {youngMonths} de produção, os meses da subida inicial ficam fora do ajuste; uma alta acima de {jumpThreshold} entre dois meses (retomada ou intervenção) reinicia a curva. Poço com menos de {newMonths} de produção, ou sem {curveMinMonths} a partir do pico, usa a curva-tipo dos poços parecidos com a mesma idade (pico × mediana deles) e fica com confiança baixa; sem parecidos suficientes, fica "Sem referência". Poço maduro com poucos meses usa o último mês válido corrigido pelos parecidos.',
     ],
     action: { kind: 'panel', label: 'Ver o cálculo completo', panel: 'method' },
   },
@@ -69,7 +69,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     question: 'O que significa Investigar, Observar e Pode esperar?',
     keywords: ['investigar', 'observar', 'pode esperar', 'situacao', 'status', 'alerta', 'cor', 'significa', 'limite'],
     answer: [
-      'Investigar: vazão por dia produzido {investigateDrop} ou mais abaixo da curva, poço que parou, ou que operou menos de {uptimeInvestigate} do mês ficando {uptimeGap} abaixo dos poços parecidos (com perda). Observar: entre {observeDrop} e {investigateDrop} abaixo, ou tempo produzindo {uptimeGap} abaixo dos parecidos. Pode esperar: dentro do esperado.',
+      'Investigar: vazão por dia produzido {investigateDrop} ou mais abaixo da curva, poço que parou, ou que operou menos de {uptimeInvestigate} do mês ficando {uptimeGap} abaixo dos poços parecidos (com perda). Observar: entre {observeDrop} e {investigateDrop} abaixo, ou tempo produzindo {uptimeGap} abaixo dos parecidos. Pode esperar: dentro do esperado. Sem referência: poço novo sem parecidos de mesma idade suficientes; vai para o fim da fila e não conta em Para investigar. Poço com confiança baixa fica no máximo em Observar, a menos que esteja {typeCurveDrop} ou mais abaixo da curva-tipo.',
       'Esses limites podem ser ajustados pela equipe em Parâmetros.',
       'Depois que você registra uma decisão, a situação passa a ser Visita marcada, Visitado ou Descartado.',
     ],

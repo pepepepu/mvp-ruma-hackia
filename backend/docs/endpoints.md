@@ -102,7 +102,7 @@ Dois tipos de parâmetro, com papéis diferentes:
 |---|---|---|---|
 | `operator` | texto, **obrigatório** | | Operadora, valor exato (use os nomes de `/api/v1/operators`). |
 | `field` | texto | (todos) | Restringe a fila a um campo (inclui poços em que o campo é secundário). |
-| `status` | `all`, `priority`, `decided` ou uma situação | `all` | `priority` = Investigar + Observar. `decided` = poços com decisão. Situações: `Investigar`, `Observar`, `Pode esperar`, `Visita marcada`, `Visitado`, `Descartado` (já considerando decisões). |
+| `status` | `all`, `priority`, `decided` ou uma situação | `all` | `priority` = Investigar + Observar. `decided` = poços com decisão. Situações: `Investigar`, `Observar`, `Pode esperar`, `Sem referência`, `Visita marcada`, `Visitado`, `Descartado` (já considerando decisões). |
 | `search` | texto | | Procura no código do poço, nome no operador, campo e instalação. Não diferencia maiúsculas nem acentos. |
 | `filterField` | texto | | Só poços cujo **campo principal** é este. |
 | `page` | inteiro ≥ 1 | `1` | |
@@ -176,12 +176,14 @@ curl "http://localhost:3333/api/v1/queue?operator=Petrobras&search=luc"
 | `rate` | Vazão por dia produzido: petróleo ÷ tempo produzindo (RN-52). `null` sem produção. |
 | `previous` | Petróleo do mês anterior (bbl/dia); `null` com um só mês no banco. |
 | `expectedRate` | Vazão por dia produzido esperada (RN-53). |
-| `expectedSource` | De onde vem a vazão esperada: `curve` (curva de declínio), `previous` (último mês válido × variação dos parecidos) ou `current` (sem produção no mês anterior; só mede horas paradas). |
+| `expectedSource` | De onde vem a vazão esperada: `curve` (curva de declínio), `typical` (pico do poço × curva-tipo dos parecidos com a mesma idade, para poço novo ou com poucos meses após o pico), `previous` (último mês válido × variação dos parecidos) ou `current` (sem produção no mês anterior; só mede horas paradas). |
 | `expected` | Petróleo esperado no mês (média do mês corrido) = real + perda; `null` com origem `current`. |
 | `targetUptime` | Tempo de operação normal: mediana dos poços parecidos, limitada (RN-55). |
 | `dev` | Desvio da vazão: real ÷ esperada − 1 (RN-54). |
 | `rateLossBbl` / `downtimeLossBbl` | As duas parcelas da perda em bbl/dia: vazão abaixo da esperada nas horas operadas, e horas paradas além do normal (RN-55). |
-| `lossBbl` / `loss` | Perda total em bbl/dia e **R$ em risco** por mês (RN-55). A fila é ordenada por `loss`. |
+| `lossBbl` / `loss` | Perda total em bbl/dia e **R$ em risco** por mês (RN-55). É o valor mostrado. |
+| `adjustedLoss` | `loss` × peso da confiança (1 normal; 0,5 baixa). A fila é ordenada por ele (RN-58). |
+| `confianca` / `motivo_confianca` | `normal` ou `baixa`, e o motivo: `Poço novo (X meses de produção)`, `Curva-tipo de N poços parecidos` ou `Ajuste com poucos meses` (RN-66). |
 | `alert` | Alerta calculado (RN-56). |
 | `status` | O que a tela mostra: a decisão, se houver; senão, o alerta. |
 | `decision` | A decisão registrada (`status`, `note`, `period`, `decidedAt`) ou `null`. |
@@ -260,6 +262,9 @@ Campos além dos de `/queue`:
 | `curve` | Curva de declínio (RN-53) ou `null`: `{ model, qi, factor, decline, clamped, from, to, months, points[] }`. `points` traz a vazão da curva de `from` até o mês da fila; o último ponto é a vazão esperada. |
 | `peers` | Poços parecidos (RN-51): `{ criterion, rateMin, rateMax, baseRate, count, operators, petroleum, rate, bsw, uptime, factor }`. `criterion` diz qual etapa da regra valeu (`basin-band`, `basin`, `state-band`, `state`); `rateMin`/`rateMax` é a faixa de vazão base, ou `null` sem faixa. |
 | `ownFactor` | Fator mensal da curva (igual a `curve.factor`), ou `null`. |
+| `typical` | Curva-tipo dos parecidos com a mesma idade (RN-53), ou `null`: `{ count, scope, peak, peakRate, months, ratio, rate, points[] }`. Presente quando `expectedSource = typical`; `points` vai do pico ao mês da fila. |
+| `age` | Meses de produção até o mês da fila; `null` se o poço já produzia no primeiro mês do banco (idade desconhecida, conta como maduro). |
+| `peakPeriod` / `fitRestart` | Mês do pico de onde o ajuste partiu e por quê (`young`: poço jovem; `jump`: salto de vazão). Os meses antes dele ficam fora do ajuste. `null` no caso normal. |
 
 Exemplo de `curve` e `peers` do mesmo poço:
 

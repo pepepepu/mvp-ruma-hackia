@@ -8,7 +8,7 @@ const cell = (s: string | number) => {
   return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v
 }
 
-const SOURCE_LABEL = { curve: 'Curva de declínio', previous: 'Último mês × parecidos', current: 'Sem histórico (só horas paradas)' } as const
+const SOURCE_LABEL = { curve: 'Curva de declínio', previous: 'Último mês × parecidos', current: 'Sem histórico (só horas paradas)', typical: 'Curva-tipo dos parecidos' } as const
 
 const HEADER = [
   'Posição',
@@ -34,6 +34,9 @@ const HEADER = [
   'Perda por horas paradas (bbl/dia)',
   'Perda estimada (bbl/dia)',
   'R$ em risco (R$/mês)',
+  'R$ em risco ajustado (ordem da fila)',
+  'Confiança',
+  'Motivo da confiança',
   'Situação',
   'Motivos',
   'Observação',
@@ -65,6 +68,9 @@ export function queueCsv(items: QueueItem[]): string {
     num(r.downtimeLossBbl),
     num(r.lossBbl),
     r.loss,
+    r.adjustedLoss,
+    r.confianca,
+    r.motivo_confianca ?? '',
     r.status,
     r.reasons.map((x) => x.text).join(' '),
     r.decision?.note ?? '',

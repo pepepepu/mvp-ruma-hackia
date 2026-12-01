@@ -18,9 +18,24 @@ const WellCell = styled.span`
   display: flex;
   flex-direction: column;
   gap: 1px;
+  .name { display: flex; align-items: center; gap: 6px; }
   b { color: ${t.color.primaryText}; font-size: 13.5px; }
   small { color: ${t.color.muted}; font-size: 11.5px; }
 `
+const Tag = styled.span`
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: ${t.color.tint};
+  border: 1px solid ${t.color.borderSoft};
+  color: ${t.color.muted};
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+`
+/** "Poço novo · confiança baixa" para poço novo; nos demais casos, o motivo da confiança baixa. */
+const confidenceTag = (r: QueueItem) => (r.confianca !== 'baixa' ? null : r.motivo_confianca?.startsWith('Poço novo') ? 'Poço novo · confiança baixa' : (r.motivo_confianca ?? 'Confiança baixa'))
 const Uptime = styled.span<{ $low: boolean }>`
   display: inline-flex;
   align-items: center;
@@ -56,7 +71,7 @@ export function QueuePanel({ pageSize = 8 }: { pageSize?: number }) {
 
   const columns: Column<QueueItem>[] = [
     { id: 'rank', header: '#', cell: (r) => r.rank, muted: true },
-    { id: 'id', header: 'Poço', cell: (r) => <WellCell><b>{r.wellId}</b><small>{r.field}</small></WellCell> },
+    { id: 'id', header: 'Poço', cell: (r) => <WellCell><span className="name"><b>{r.wellId}</b>{r.confianca === 'baixa' && <Tag title={`Confiança baixa: ${r.motivo_confianca ?? ''}. O R$ em risco conta ${params.confidenceWeight} na ordem da fila.`}>{confidenceTag(r)}</Tag>}</span><small>{r.field}</small></WellCell> },
     { id: 'oil', header: 'Petróleo', align: 'right', cell: (r) => bbl(r.petroleum) },
     multi
       ? { id: 'dev', header: 'Vazão vs. esperado', align: 'right', cell: (r) => (r.dev === null ? '—' : <Delta $down={r.dev <= -params.observeDrop / 100}>{pct(r.dev)}</Delta>) }
@@ -75,7 +90,7 @@ export function QueuePanel({ pageSize = 8 }: { pageSize?: number }) {
   return (
     <TableCard
       title="Poços por prioridade"
-      subtitle={`${settings.operator}${settings.field ? ' · ' + settings.field : ''} · ordenados pelo R$ em risco`}
+      subtitle={`${settings.operator}${settings.field ? ' · ' + settings.field : ''} · ordenados pelo R$ em risco (com peso menor para confiança baixa)`}
       icon="queue"
       reveal={false}
       toolbar={

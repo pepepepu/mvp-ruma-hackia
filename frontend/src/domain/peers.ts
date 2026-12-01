@@ -32,4 +32,5 @@ export const EXPECTED_SOURCE_TEXT: Record<ExpectedSource, string> = {
   curve: 'Curva de declínio do próprio poço',
   previous: 'Histórico curto para a curva: último mês válido corrigido pela variação dos poços parecidos',
   current: 'Sem produção no mês anterior: só as horas paradas contam como perda',
+  typical: 'Curva-tipo dos poços parecidos com a mesma idade, a partir do pico do poço',
 }

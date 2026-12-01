@@ -34,6 +34,8 @@ function crossRules(v: ParamValues): { param: string; message: string; involves:
     problems.push({ param: 'observeDrop', message: `A queda para observar (${fmt(v.observeDrop)}%) precisa ser menor que a queda para investigar (${fmt(v.investigateDrop)}%).`, involves: ['observeDrop', 'investigateDrop'] })
   if (v.curveMinMonths > v.trendWindow)
     problems.push({ param: 'curveMinMonths', message: `Os meses mínimos para a curva (${fmt(v.curveMinMonths)}) não podem passar da janela da curva (${fmt(v.trendWindow)}).`, involves: ['curveMinMonths', 'trendWindow'] })
+  if (v.newMonths > v.youngMonths)
+    problems.push({ param: 'newMonths', message: `A idade do poço novo (${fmt(v.newMonths)} meses) não pode passar da idade do poço jovem (${fmt(v.youngMonths)} meses).`, involves: ['newMonths', 'youngMonths'] })
   if (v.uptimeInvestigate >= v.uptimeTarget)
     problems.push({ param: 'uptimeInvestigate', message: `O tempo mínimo de operação (${fmt(v.uptimeInvestigate)}%) precisa ser menor que a meta de operação sem poços parecidos (${fmt(v.uptimeTarget)}%).`, involves: ['uptimeInvestigate', 'uptimeTarget'] })
   return problems
@@ -61,6 +63,11 @@ export function toEngineParams(v: ParamValues): EngineParams {
     rateMinUptime: v.rateMinUptime / 100,
     similarBand: v.similarBand,
     trendAlertFactor: 1 - v.trendAlert / 100,
+    youngMonths: v.youngMonths,
+    newMonths: v.newMonths,
+    jumpThreshold: v.jumpThreshold / 100,
+    confidenceWeight: v.confidenceWeight,
+    typeCurveInvestigate: -v.typeCurveDrop / 100,
   }
 }
 

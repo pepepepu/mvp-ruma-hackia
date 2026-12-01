@@ -201,7 +201,7 @@ vazão por dia produzido = petróleo (bbl/dia) ÷ tempo produzindo (fração do 
 - Sem horas informadas e com produção (2 a 8 poços por mês), considera-se o mês inteiro.
 - Um mês é **válido** para a curva quando o poço produziu e operou pelo menos **25%** do mês (`rateMinUptime`). Abaixo disso, poucas horas viram uma vazão instável. O mês sai do ajuste e não gera desvio, mas as horas paradas continuam contando na perda (RN-55).
 
-**RN-53. Curva de declínio.** É uma **exponencial (Arps, b = 0)** ajustada por mínimos quadrados em ln(vazão) × mês, nos **6** meses válidos mais recentes antes do mês da fila (`trendWindow`):
+**RN-53. Curva de declínio.** É uma **exponencial (Arps, b = 0)** ajustada por mínimos quadrados em ln(vazão) × mês, nos **6** meses válidos mais recentes antes do mês da fila (`trendWindow`), **a partir do pico** quando o poço é jovem ou teve um salto (abaixo):
 
 ```text
 q(t) = qi × fator^t        declínio mensal = 1 − fator
@@ -213,17 +213,36 @@ q(t) = qi × fator^t        declínio mensal = 1 − fator
 - **Por padrão, a curva nunca projeta alta.** Um poço que subiu depois de uma intervenção não fica "abaixo do esperado" só porque a reta extrapolaria a subida. Nos dados reais (out/2026), permitir alta de 10% ao mês levava "Investigar" de 1.841 para 2.286 poços, quase todos por extrapolar uma subida.
 - A API devolve a curva inteira em `curve`: `qi`, `factor`, `decline`, meses usados (`from`, `to`, `months`) e o valor em cada mês até o da fila (`points`).
 
+**Idade e início de produção.** O **início de produção** é o primeiro mês válido com petróleo > 0. A **idade** é o número de meses de produção até o mês da fila, **contando os dois extremos** (começou em jul/26, mês da fila out/26: 4 meses; é a conta do texto "4 meses de produção"). Poço que já produzia no **primeiro mês do banco** tem início anterior e idade **desconhecida** (`age = null`): conta como maduro, senão todo poço do banco pareceria novo. O banco atual cobre 12 meses, então só poços que começaram a produzir depois de nov/2025 têm idade conhecida (e todos eles têm menos de 12 meses).
+
+**Do pico em diante (poço jovem e salto).** Dentro dos meses válidos da janela, o **pico** é o mês de maior vazão por dia produzido, sem contar o mês da fila.
+
+- **Poço jovem** (idade < 12 meses, `youngMonths`): os meses antes do pico são a **subida inicial** e saem do ajuste. A curva começa no pico (`peakPeriod`, `fitRestart = young`).
+- **Salto** (qualquer poço): se a vazão subir mais que 30% (`jumpThreshold`) de um mês válido para o seguinte (retomada ou intervenção), o ajuste começa no **salto mais recente** da janela, ou no pico depois dele (`fitRestart = jump`).
+- **Poço maduro sem salto**: continua como antes, nos últimos 6 meses válidos.
+- O ajuste precisa de **pelo menos 3 meses a partir do pico, inclusive** (`curveMinMonths`).
+
+**Curva própria ou curva-tipo.** A curva própria só vale com **idade ≥ 6 meses** (`newMonths`) **e** os 3 pontos acima. Caso contrário, e em poço jovem ou com salto, o esperado vem da **curva-tipo dos parecidos com a mesma idade**:
+
+1. **Candidatos:** poços da mesma bacia (da mesma operadora também, menos o próprio poço) com início de produção conhecido. Cada um é visto na mesma idade do poço avaliado: o pico dele é o mês de maior vazão nos primeiros (idade − 1) meses de produção. Só entra se tiver vazão válida **k meses depois do próprio pico**, onde k = meses do pico do poço avaliado até o mês da fila. A faixa de vazão (RN-51) não se aplica: a normalização pelo pico já tira a escala.
+2. **Normalização:** r(k) = vazão k meses depois do pico ÷ vazão do pico.
+3. **Curva-tipo:** mediana de r(k) entre os candidatos, para cada k.
+4. **Vazão esperada** = pico do poço × mediana de r(k atual). `expectedSource = typical`; a API devolve a curva-tipo em `typical`.
+5. Com menos de 3 candidatos (`minPeers`) na bacia, vale o estado. Se ainda faltar, **não há referência**: o R$ em risco não é calculado pela curva e o poço fica **"Sem referência"** (RN-56).
+6. Poço **maduro** com salto e poucos meses depois dele, mas idade desconhecida, não tem como achar "mesma idade": cai no `previous`, com confiança baixa.
+
 **Vazão esperada** do mês da fila (`expectedRate`), e de onde ela vem (`expectedSource`):
 
 | `expectedSource` | Quando | Vazão esperada |
 |---|---|---|
 | `curve` | produziu no mês anterior e tem curva | o último ponto da curva |
-| `previous` | produziu no mês anterior, mas tem menos de 3 meses válidos | vazão do último mês válido × variação dos parecidos (ou × 1, sem ela) |
+| `typical` | produziu no mês anterior; poço novo (idade < 6) ou jovem/com salto sem 3 meses a partir do pico | pico do poço × mediana de r(k) dos parecidos com a mesma idade |
+| `previous` | produziu no mês anterior, poço maduro, mas tem menos de 3 meses válidos | vazão do último mês válido × variação dos parecidos (ou × 1, sem ela) |
 | `current` | não produziu no mês anterior (poço novo, retomado ou um só mês no banco) | a própria vazão do mês: só as horas paradas são medidas |
 
 Sem produção no mês anterior não há comparação de vazão. Assim, um poço parado há meses não ganha uma perda "eterna" por uma curva antiga.
 
-**RN-54. Desvio** = vazão real ÷ vazão esperada − 1, nas duas primeiras origens. Exemplo: −0,27 significa vazão por dia produzido 27% abaixo da curva. Não há desvio quando o poço operou menos que `rateMinUptime` ou quando a origem é `current`.
+**RN-54. Desvio** = vazão real ÷ vazão esperada − 1, quando a origem é `curve`, `typical` ou `previous`. Exemplo: −0,27 significa vazão por dia produzido 27% abaixo da curva. Não há desvio quando o poço operou menos que `rateMinUptime` ou quando a origem é `current`.
 
 ### 7.3 R$ em risco, situação, motivos e ordem
 
@@ -247,17 +266,32 @@ R$ em risco            = (perda por vazão + perda por horas paradas) × 30 dias
 | **Investigar** | parou de produzir (zero no mês, com produção no anterior); **ou** desvio de vazão de −10% ou pior; **ou** operou menos de 50% do mês, ficou 20 pontos ou mais abaixo da meta e tem perda |
 | **Observar** | desvio de vazão entre −3,5% e −10%; **ou** operou 20 pontos ou mais abaixo da meta |
 | **Pode esperar** | todos os outros |
+| **Sem referência** | poço novo ou com poucos meses após o pico, sem 3 poços parecidos com a mesma idade para a curva-tipo (RN-53) e que não parou de produzir. Sem R$ em risco; vai para o fim da fila e **não conta** em "Para investigar" |
 
-**RN-57. Motivos** ("Por que está nessa posição?"): parou de produzir; tempo produzindo baixo frente aos parecidos; vazão por dia produzido abaixo da curva (a partir de −3,5%); água 15 pontos ou mais acima da mediana dos parecidos; curva com declínio acima de 3% ao mês.
+Com **confiança baixa** (RN-66), o máximo é **Observar**, a menos que a vazão esteja **30% ou mais abaixo da curva-tipo** dos parecidos (`typeCurveDrop`). Poço que **parou de produzir** continua em Investigar: é um fato, não depende da curva.
 
-**RN-58. Ordem da fila:** maior **R$ em risco** primeiro; empate → Investigar, Observar, Pode esperar; depois maior produção; depois código do poço. A **posição** (`rank`) é sempre a da fila completa: buscar ou filtrar não renumera os poços.
+**RN-57. Motivos** ("Por que está nessa posição?"): parou de produzir; tempo produzindo baixo frente aos parecidos; vazão por dia produzido abaixo da curva (a partir de −3,5%); água 15 pontos ou mais acima da mediana dos parecidos; curva com declínio acima de 3% ao mês; e, com confiança baixa, o motivo da confiança (RN-66).
+
+**RN-58. Ordem da fila:** maior **R$ em risco ajustado** primeiro (R$ em risco × peso da confiança, RN-66; a tela sempre mostra o R$ em risco inteiro); empate → Investigar, Observar, Pode esperar; depois maior produção; depois código do poço. Poços "Sem referência" ficam no fim. A **posição** (`rank`) é sempre a da fila completa: buscar ou filtrar não renumera os poços.
 
 **RN-59. Cache.** A produção é lida do banco uma vez e mantida em memória, e cada fila (operadora + campo) também. Tudo é refeito quando a **versão dos dados** muda (a cada importação ou remoção de mês, inclusive se feita por outro processo com `npm run seed`) ou quando os parâmetros mudam. Calcular uma fila leva de 10 ms a 350 ms (3R Potiguar e PetroRecôncavo, as maiores); as consultas seguintes levam milissegundos.
+
+**RN-66. Confiança.** `confianca` é `baixa` quando:
+
+| `motivo_confianca` | Quando |
+|---|---|
+| `Poço novo (X meses de produção)` | idade < 6 meses (`newMonths`) |
+| `Curva-tipo de N poços parecidos` | o esperado vem da curva-tipo |
+| `Ajuste com poucos meses` | ajuste próprio com exatamente o mínimo de pontos (3), em poço jovem ou com salto; ou poço sem referência por poucos meses após o pico |
+
+Senão é `normal`, e `motivo_confianca` é `null`. Efeito: peso **0,5** (`confidenceWeight`) no R$ em risco **só para ordenar** (`adjustedLoss`), e situação máxima Observar (RN-56). Um ajuste de 3 pontos em poço **maduro sem salto** não é marcado: esse caminho não muda em relação ao método anterior.
 
 ### 7.4 Pontos em aberto
 
 - **A ordem é só pelo R$ em risco**, e qualquer diferença gera valor. Um poço "Pode esperar" com 3% de queda de vazão num poço grande pode ficar acima de um "Investigar" pequeno. É intencional (a fila prioriza dinheiro), mas vale discutir um piso de ruído.
-- **Poços novos** declinam mais rápido que uma exponencial (o declínio costuma ser hiperbólico, b > 0). Com 3 a 6 meses de histórico, a curva exponencial tende a **superestimar** o esperado deles. Um ajuste hiperbólico precisa de mais meses do que temos hoje (12).
+- **Poços novos** declinam mais rápido que uma exponencial (o declínio costuma ser hiperbólico, b > 0). Por isso, até 6 meses de produção o esperado vem da curva-tipo dos parecidos com a mesma idade (RN-53), e não de uma exponencial própria.
+- **Salto de vazão em poço maduro.** Com o limiar de 30%, 2.802 dos 5.379 poços de idade desconhecida (52%) têm um salto nos últimos 6 meses válidos em out/2026, porque a vazão por dia produzido oscila bastante de um mês para o outro. A curva deles passa a partir do salto. Com 100%, são 1.130 poços; com 200%, 541. O limiar é o parâmetro `jumpThreshold`.
+- **A curva-tipo depende do banco.** Com 12 meses, só poços que começaram a produzir depois de nov/2025 servem de candidatos. Importar mais meses melhora a referência e a idade dos poços.
 - Uma queda que **persiste** continua gerando R$ em risco nos meses seguintes, até a janela da curva absorvê-la. Antes, o esperado partia do mês anterior e "esquecia" a queda em um mês.
 - No Amazonas, a única outra operadora é a Eneva, com poços de gás e pouco óleo. Os poços da Petrobras ali caem para o critério `state` (qualquer vazão), e a meta de operação vai para o piso de 50%.
 - Um poço que **some do arquivo** da ANP conta como "parou de produzir", mas 36% dos que somem voltam produzindo no mês seguinte. Hoje isso não é ajustável.
@@ -375,7 +409,12 @@ Um valor inválido é recusado inteiro (400), e nada é gravado.
 | Curva de declínio: fator mínimo | `ownFactorMin` | 0,85 fator | 0,1 a 1 | Menor fator mensal da curva (0,85 = queda de 15% ao mês). |
 | Curva de declínio: fator máximo | `ownFactorMax` | 1 fator | 1 a 3 | Maior fator mensal da curva. 1 = a curva nunca projeta alta. |
 | Janela da curva de declínio | `trendWindow` | 6 meses | 2 a 24 (inteiro) | Meses válidos mais recentes que entram no ajuste da curva. |
-| Meses mínimos para a curva | `curveMinMonths` | 3 meses | 2 a 24 (inteiro) | Com menos meses válidos, não há curva (RN-53). |
+| Meses mínimos para a curva | `curveMinMonths` | 3 meses | 2 a 24 (inteiro) | Meses válidos mínimos no ajuste (em poço jovem, a partir do pico). Com menos, não há curva própria (RN-53). Ajuste com exatamente este mínimo tem confiança baixa (RN-66). |
+| Idade do poço jovem | `youngMonths` | 12 meses | 2 a 60 (inteiro) | Poço com menos meses de produção: curva ajustada só do pico em diante (RN-53). |
+| Idade do poço novo | `newMonths` | 6 meses | 1 a 60 (inteiro) | Poço com menos meses de produção: sem curva própria, usa a curva-tipo dos parecidos e tem confiança baixa. Não pode passar da idade do poço jovem. |
+| Salto de vazão que reinicia a curva | `jumpThreshold` | 30 % | 5 a 500 | Alta de vazão acima disso entre dois meses válidos seguidos reinicia o ajuste no salto (RN-53). |
+| Peso do R$ em risco com confiança baixa | `confidenceWeight` | 0,5 fator | 0 a 1 | Multiplica o R$ em risco só para ordenar a fila (RN-58). |
+| Queda da curva-tipo para investigar | `typeCurveDrop` | 30 % | 1 a 90 | Com confiança baixa, só vai para Investigar com vazão este tanto abaixo da curva-tipo (RN-56). |
 | Operação mínima para medir a vazão | `rateMinUptime` | 25 % | 1 a 100 | Meses com operação abaixo disso ficam fora da curva e não geram desvio de vazão. |
 | Declínio mensal para o motivo "curva" | `trendAlert` | 3 % | 0,1 a 50 | Curva com queda a partir deste percentual ao mês aparece como motivo. Não muda a situação. |
 

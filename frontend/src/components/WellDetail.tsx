@@ -73,8 +73,16 @@ export function WellDetail() {
   const status = r.status
   const multi = r.series.length > 1
   const change = r.previous ? r.petroleum / r.previous - 1 : null
-  const curveByPeriod = new Map(r.curve?.points.map((pt) => [pt.period, pt.rate]))
-  const curveLine = r.curve ? r.series.map((s) => curveByPeriod.get(s.period) ?? null) : undefined
+  // Curva desenhada: a própria do poço ou a curva-tipo dos parecidos.
+  const drawn = r.expectedSource === 'typical' ? r.typical : r.curve
+  const curveByPeriod = new Map(drawn?.points.map((pt) => [pt.period, pt.rate]))
+  const curveLine = drawn ? r.series.map((s) => curveByPeriod.get(s.period) ?? null) : undefined
+  // Meses antes do pico: subida inicial (poço jovem) ou antes da retomada (salto). Ficam fora do ajuste.
+  const peakIndex = r.peakPeriod ? r.series.findIndex((s) => s.period === r.peakPeriod) : -1
+  const fitFrom = peakIndex > 0 ? peakIndex : null
+  const hasRise = fitFrom !== null && r.series.slice(0, fitFrom).some((s) => s.rate !== null)
+  const riseLabel = r.fitRestart === 'jump' ? 'Antes da retomada (fora do ajuste)' : 'Subida inicial (fora do ajuste)'
+  const fromWhat = r.fitRestart === 'jump' ? 'da retomada' : 'do pico'
   const expectedRateLine = r.expectedRate !== null && r.expectedSource !== 'current' ? r.expectedRate : null
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -110,7 +118,7 @@ export function WellDetail() {
           <MetricTile icon="oil" label="Petróleo (média do mês)" value={bbl(r.petroleum)} unit="bbl/d" hint={change !== null ? `${pct(change)} vs mês anterior` : undefined} trend={change === null ? undefined : change < 0 ? 'down' : 'up'} />
           <MetricTile icon="clock" label="Tempo produzindo" value={fmt(r.hours)} unit="h" hint={`${share(r.uptime)} do mês · normal ${share(r.targetUptime)}`} trend={r.uptime < params.uptimeBarLow / 100 ? 'down' : undefined} />
           <MetricTile icon="trend" label="Vazão por dia produzido" value={r.rate === null ? '—' : bbl(r.rate)} unit="bbl/d" hint={r.dev !== null ? `${pct(r.dev)} vs esperado` : 'petróleo ÷ tempo produzindo'} trend={r.dev === null ? undefined : r.dev <= -params.observeDrop / 100 ? 'down' : undefined} />
-          <MetricTile icon="layers" label="Vazão esperada" value={expectedRateLine === null ? '—' : bbl(expectedRateLine)} unit="bbl/d" hint={r.expectedSource === 'curve' ? 'pela curva de declínio' : r.expectedSource === 'previous' ? 'último mês × parecidos' : 'sem histórico'} />
+          <MetricTile icon="layers" label="Vazão esperada" value={expectedRateLine === null ? '—' : bbl(expectedRateLine)} unit="bbl/d" hint={r.expectedSource === 'curve' ? 'pela curva de declínio' : r.expectedSource === 'typical' ? 'pela curva-tipo dos parecidos' : r.expectedSource === 'previous' ? 'último mês × parecidos' : r.expectedSource === 'current' ? 'sem histórico' : 'sem referência'} />
           <MetricTile icon="water" label="Água" value={bbl(r.water)} unit="bbl/d" hint={`BSW ${share(r.bsw)}`} />
           <MetricTile icon="gas" label="Gás" value={fmt(r.gas, r.gas < 10 ? 2 : 1)} unit="mil m³/d" />
         </MetricGrid>
@@ -119,20 +127,30 @@ export function WellDetail() {
       {multi ? (
         <Section>
         <h3>Curva de declínio <small>bbl por dia produzido</small></h3>
-        <TrendChart labels={r.series.map((s) => monthShort(s.period))} values={r.series.map((s) => s.rate)} water={r.series.map((s) => s.water)} expected={expectedRateLine} curve={curveLine} unit="bbl por dia produzido" />
+        <TrendChart labels={r.series.map((s) => monthShort(s.period))} values={r.series.map((s) => s.rate)} water={r.series.map((s) => s.water)} expected={expectedRateLine} curve={curveLine} fitFrom={fitFrom} unit="bbl por dia produzido" />
         <ChartLegend
           items={[
             { label: 'Vazão real', kind: 'line', color: 'chartReal' },
-            ...(expectedRateLine !== null ? [{ label: r.curve ? 'Curva ajustada' : 'Esperado', kind: 'dash' as const, color: 'chartShadow' as const }] : []),
+            ...(hasRise ? [{ label: riseLabel, kind: 'line' as const, color: 'chartReal' as const, faded: true }] : []),
+            ...(expectedRateLine !== null ? [{ label: r.expectedSource === 'typical' ? 'Curva-tipo dos parecidos' : r.curve ? 'Curva ajustada' : 'Esperado', kind: 'dash' as const, color: 'chartShadow' as const }] : []),
             { label: 'Água (escala própria)', kind: 'area', color: 'chartGrid' },
           ]}
         />
-        {r.curve ? (
+        {r.expectedSource === 'typical' && r.typical ? (
           <p className="caption">
-            <code>q(t) = {bbl(r.curve.qi)} × {fmt(r.curve.factor, 3)}<sup>t</sup></code> · exponencial ajustada em {r.curve.months} meses ({monthShort(r.curve.from)} a {monthShort(r.curve.to)}),{' '}
+            Curva-tipo de {r.typical.count} poços parecidos com a mesma idade, a partir do pico de {monthShort(r.typical.peak)}.{' '}
+            Esperado: pico de {bbl(r.typical.peakRate)} × {fmt(r.typical.ratio, 2)} (mediana deles {r.typical.months} {r.typical.months === 1 ? 'mês' : 'meses'} depois do pico) = {bbl(r.typical.rate)} bbl/d.{' '}
+            {r.typical.scope === 'state' ? `Poucos poços na bacia: candidatos do estado ${r.state}. ` : `Candidatos da bacia ${r.basin}, inclusive da mesma operadora. `}
+            {r.age !== null && r.age < params.newMonths ? `Com ${r.age} ${r.age === 1 ? 'mês' : 'meses'} de produção, o poço ainda não tem curva própria.` : 'Faltam meses depois do pico para uma curva própria.'}
+          </p>
+        ) : r.curve ? (
+          <p className="caption">
+            <code>q(t) = {bbl(r.curve.qi)} × {fmt(r.curve.factor, 3)}<sup>t</sup></code> · exponencial ajustada {r.peakPeriod ? `a partir ${fromWhat}` : 'em'} ({monthShort(r.curve.from)} a {monthShort(r.curve.to)}, {r.curve.months} meses),{' '}
             {r.curve.decline > 0 ? `declínio de ${pct(-r.curve.decline)} ao mês` : 'sem declínio'}
             {r.curve.clamped && ' (limitado pelos parâmetros)'}. Meses com operação abaixo de {params.rateMinUptime}% ficam fora do ajuste.
           </p>
+        ) : r.alert === 'Sem referência' ? (
+          <p className="caption">Sem referência: o poço é novo ou tem poucos meses depois do pico, e não há {params.minPeers} poços parecidos com a mesma idade para montar a curva-tipo. O R$ em risco não é calculado.</p>
         ) : (
           r.expectedSource && <p className="caption">{EXPECTED_SOURCE_TEXT[r.expectedSource]}.</p>
         )}
@@ -164,6 +182,7 @@ export function WellDetail() {
             <div className="split">
               <span>Vazão abaixo do esperado, nas horas operadas <b>{bbl(r.rateLossBbl)} bbl/dia</b></span>
               <span>Horas paradas além do normal ({share(r.targetUptime)} do mês) <b>{bbl(r.downtimeLossBbl)} bbl/dia</b></span>
+              {r.confianca === 'baixa' && <span>Confiança baixa: na ordem da fila o R$ em risco conta ×{fmt(params.confidenceWeight, 2)} <b>{money(r.adjustedLoss)}/mês</b></span>}
             </div>
           </>
         )}

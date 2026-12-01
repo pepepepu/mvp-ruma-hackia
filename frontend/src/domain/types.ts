@@ -35,13 +35,13 @@ export interface Settings {
   field: string
 }
 
-export type AlertState = 'Investigar' | 'Observar' | 'Pode esperar'
+export type AlertState = 'Investigar' | 'Observar' | 'Pode esperar' | 'Sem referência'
 export type DecisionStatus = 'Visita marcada' | 'Visitado' | 'Descartado'
 export type Status = AlertState | DecisionStatus
 
-export const STATUSES: Status[] = ['Investigar', 'Observar', 'Pode esperar', 'Visita marcada', 'Visitado', 'Descartado']
+export const STATUSES: Status[] = ['Investigar', 'Observar', 'Pode esperar', 'Sem referência', 'Visita marcada', 'Visitado', 'Descartado']
 
-export type ReasonKind = 'stopped' | 'downtime' | 'drop' | 'water' | 'trend'
+export type ReasonKind = 'stopped' | 'downtime' | 'drop' | 'water' | 'trend' | 'confidence'
 
 export interface Reason {
   kind: ReasonKind

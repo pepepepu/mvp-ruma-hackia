@@ -50,8 +50,13 @@ export interface QueueItem {
   rateLossBbl: number
   downtimeLossBbl: number
   lossBbl: number
-  /** R$ em risco no mês. A fila é ordenada por ele. */
+  /** R$ em risco no mês. É o valor mostrado. */
   loss: number
+  /** R$ em risco × peso da confiança. A fila é ordenada por ele. */
+  adjustedLoss: number
+  /** "baixa": poço novo, curva-tipo dos parecidos ou ajuste com poucos meses. */
+  confianca: Confidence
+  motivo_confianca: string | null
   alert: AlertState
   status: Status
   decision: Decision | null
@@ -66,8 +71,10 @@ export interface SeriesPoint {
   rate: number | null
 }
 
-/** curve = curva de declínio; previous = último mês válido × variação dos parecidos; current = sem histórico. */
-export type ExpectedSource = 'curve' | 'previous' | 'current'
+/** curve = curva de declínio; typical = pico × curva-tipo dos parecidos com a mesma idade; previous = último mês válido × variação dos parecidos; current = sem histórico. */
+export type ExpectedSource = 'curve' | 'previous' | 'current' | 'typical'
+export type Confidence = 'normal' | 'baixa'
+export type FitRestart = 'young' | 'jump'
 export type PeerCriterion = 'basin-band' | 'basin' | 'state-band' | 'state'
 
 export interface DeclineCurve {
@@ -79,6 +86,18 @@ export interface DeclineCurve {
   from: string
   to: string
   months: number
+  points: { period: string; rate: number }[]
+}
+
+/** Curva-tipo dos poços parecidos com a mesma idade: pico do poço × mediana de r(k). */
+export interface TypeCurve {
+  count: number
+  scope: 'basin' | 'state'
+  peak: string
+  peakRate: number
+  months: number
+  ratio: number
+  rate: number
   points: { period: string; rate: number }[]
 }
 
@@ -102,6 +121,12 @@ export interface QueueWellDetail extends QueueItem {
   installationType: string
   ownFactor: number | null
   curve: DeclineCurve | null
+  typical: TypeCurve | null
+  /** Meses de produção; null quando o poço já produzia no primeiro mês do banco. */
+  age: number | null
+  /** Pico de onde o ajuste partiu; os meses antes dele são a subida inicial (fora do ajuste). */
+  peakPeriod: string | null
+  fitRestart: FitRestart | null
   series: SeriesPoint[]
   peers: PeerStats
   queueSize: number
@@ -256,6 +281,11 @@ export interface ParameterValues {
   rateMinUptime: number
   similarBand: number
   trendAlert: number
+  youngMonths: number
+  newMonths: number
+  jumpThreshold: number
+  confidenceWeight: number
+  typeCurveDrop: number
   uptimeBarLow: number
   fieldHealthyLow: number
   variationGap: number

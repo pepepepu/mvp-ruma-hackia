@@ -114,6 +114,7 @@ function crossErrors(v: ParameterValues): Partial<Record<ParameterKey, string>> 
   const e: Partial<Record<ParameterKey, string>> = {}
   if (v.observeDrop >= v.investigateDrop) e.observeDrop = 'Precisa ser menor que a queda para investigar.'
   if (v.curveMinMonths > v.trendWindow) e.curveMinMonths = 'Não pode passar da janela da curva de declínio.'
+  if (v.newMonths > v.youngMonths) e.newMonths = 'Não pode passar da idade do poço jovem.'
   if (v.uptimeInvestigate >= v.uptimeTarget) e.uptimeInvestigate = 'Precisa ser menor que a meta de operação sem poços parecidos (Avançado).'
   return e
 }
@@ -169,7 +170,7 @@ function Delta({ now, next, money = false }: { now: number; next: number; money?
 }
 
 function ImpactTable({ current, preview }: { current: QueueImpact; preview: QueueImpact }) {
-  const rows: AlertState[] = ['Investigar', 'Observar', 'Pode esperar']
+  const rows: AlertState[] = ['Investigar', 'Observar', 'Pode esperar', 'Sem referência']
   return (
     <Impact>
       <thead>

@@ -1,5 +1,5 @@
 /** Formatos de resposta das rotas da fila. Descritos em docs/endpoints.md. */
-import type { AlertState, BasinOperatorSummary, DeclineCurve, ExpectedSource, FieldSummary, PeerCriterion, PeerStats, Reason, SeriesPoint, Status } from './queue.engine.ts'
+import type { AlertState, BasinOperatorSummary, Confidence, DeclineCurve, ExpectedSource, FitRestart, FieldSummary, PeerCriterion, PeerStats, Reason, SeriesPoint, Status, TypeCurve } from './queue.engine.ts'
 import type { Decision } from '../decisions/decisions.types.ts'
 
 /** Um poço na fila (linha das tabelas). */
@@ -39,8 +39,13 @@ export interface QueueItem {
   /** Perda por horas paradas além do normal dos parecidos (bbl/dia). */
   downtimeLossBbl: number
   lossBbl: number
-  /** R$ em risco no mês: lossBbl × dias × preço. A fila é ordenada por ele. */
+  /** R$ em risco no mês: lossBbl × dias × preço. É o valor mostrado. */
   loss: number
+  /** R$ em risco × peso da confiança (1 normal, 0,5 baixa por padrão). A fila é ordenada por ele. */
+  adjustedLoss: number
+  /** "baixa": poço novo, curva-tipo dos parecidos ou ajuste com poucos meses. */
+  confianca: Confidence
+  motivo_confianca: string | null
   /** Alerta calculado. */
   alert: AlertState
   /** Situação exibida: a decisão, se houver; senão, o alerta. */
@@ -56,6 +61,13 @@ export interface QueueWellDetail extends QueueItem {
   installationType: string
   ownFactor: number | null
   curve: DeclineCurve | null
+  /** Curva-tipo dos parecidos com a mesma idade, quando é ela a base do esperado. */
+  typical: TypeCurve | null
+  /** Meses de produção até o mês da fila; null quando o início é anterior ao primeiro mês do banco. */
+  age: number | null
+  /** Pico de onde o ajuste partiu (poço jovem ou salto); os meses antes dele ficam fora do ajuste. */
+  peakPeriod: string | null
+  fitRestart: FitRestart | null
   series: SeriesPoint[]
   peers: PeerStats
   queueSize: number

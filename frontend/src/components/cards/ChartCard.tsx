@@ -7,6 +7,8 @@ export interface LegendItem {
   label: string
   kind: 'line' | 'dash' | 'area'
   color: ColorName
+  /** Esmaecido, como a parte do gráfico que representa. */
+  faded?: boolean
 }
 
 const Legend = styled.div`
@@ -27,7 +29,7 @@ export function ChartLegend({ items }: { items: LegendItem[] }) {
     <Legend>
       {items.map((it) => (
         <span key={it.label}>
-          <i className={it.kind} style={it.kind === 'area' ? { background: v(it.color) } : { borderColor: v(it.color) }} />
+          <i className={it.kind} style={{ ...(it.kind === 'area' ? { background: v(it.color) } : { borderColor: v(it.color) }), ...(it.faded && { opacity: 0.35 }) }} />
           {it.label}
         </span>
       ))}
