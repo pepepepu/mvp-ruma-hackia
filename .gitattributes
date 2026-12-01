@@ -1,0 +1,3 @@
+# CSVs da ANP: manter os bytes exatos (o seed identifica cada arquivo pelo hash SHA-256)
+# e não gerar diffs de texto em Latin-1.
+dadosPublicosPocos/*.csv -text -diff

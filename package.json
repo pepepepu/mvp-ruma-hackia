@@ -1,32 +1,12 @@
 {
   "name": "ruma",
   "private": true,
-  "version": "0.0.0",
+  "description": "Ruma: fila de investigação de poços a partir da Produção por Poço da ANP. Frontend em frontend/, API em backend/.",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "oxlint",
-    "preview": "vite preview",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@gsap/react": "^2.1.2",
-    "@phosphor-icons/react": "^2.1.10",
-    "gsap": "^3.15.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
-    "styled-components": "^6.7.0"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "oxlint": "^1.94.0",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.0",
-    "vitest": "^5.1.2"
+    "setup": "npm --prefix backend install && npm --prefix frontend install",
+    "dev": "node scripts/dev.mjs",
+    "test": "npm --prefix backend test && npm --prefix frontend test",
+    "check": "npm --prefix backend run typecheck && npm --prefix frontend run build && npm --prefix frontend run lint"
   }
 }
