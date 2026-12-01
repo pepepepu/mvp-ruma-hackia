@@ -29,10 +29,10 @@ Em desenvolvimento, o Vite repassa toda chamada `/api` para `http://localhost:33
 
 | O que aparece | De onde vem |
 |---|---|
-| Fila, situação, perda, motivos | `GET /api/v1/queue` (paginado no servidor, com busca e filtros) |
+| Fila, situação, R$ em risco, motivos | `GET /api/v1/queue` (paginado no servidor, com busca e filtros) |
 | Indicadores do topo, cartões de campo, relatórios, contador do menu | `GET /api/v1/queue/summary` (carregado uma vez no estado global) |
 | Detalhe do poço | `GET /api/v1/queue/wells/{id}` |
-| Vizinhos | `GET /api/v1/wells/{id}/neighbors` (paginado) |
+| Poços parecidos | `GET /api/v1/wells/{id}/neighbors` (paginado) |
 | Visita marcada, visitado, descartado | `PUT` e `DELETE /api/v1/decisions/{id}`, compartilhadas pela equipe |
 | Meses, importação e remoção | `GET /api/v1/periods`, `POST /api/v1/imports`, `DELETE /api/v1/periods/{mês}` |
 | Parâmetros (limites, preço do barril, destaques das telas, textos da ajuda) | `GET`, `PUT /api/v1/parameters` e `POST /api/v1/parameters/simulate` |

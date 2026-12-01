@@ -178,7 +178,7 @@ export function SourcesPage() {
           />
         </Card>
         <Side>
-          <Card title="Sua operadora" subtitle="A fila mostra os poços dela; as outras viram vizinhos de comparação. A escolha fica salva neste navegador." icon="operator" reveal={false}>
+          <Card title="Sua operadora" subtitle="A fila mostra os poços dela; as outras viram poços parecidos de comparação. A escolha fica salva neste navegador." icon="operator" reveal={false}>
             {hasData ? (
               <Fields>
                 <SelectField

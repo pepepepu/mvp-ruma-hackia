@@ -49,8 +49,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     question: 'Como a fila é calculada?',
     keywords: ['calculo', 'calculada', 'fila', 'ordem', 'ordenada', 'prioridade', 'ranking', 'metodologia', 'como funciona'],
     answer: [
-      'Para cada poço da sua operadora, o Ruma calcula quanto ele deveria ter produzido no mês: o mês anterior corrigido pela tendência do próprio poço e pela variação dos vizinhos da bacia.',
-      'Com um único mês importado, o Ruma olha o tempo parado além do normal da bacia. A fila vai da maior para a menor perda estimada.',
+      'Primeiro o Ruma normaliza a produção pelo tempo produzido: petróleo ÷ fração do mês operada = vazão por dia produzido. Depois ajusta uma curva de declínio exponencial nos últimos {trendWindow} válidos de cada poço e projeta a vazão esperada do mês.',
+      'O R$ em risco soma a vazão abaixo da curva (nas horas operadas) e as horas paradas além do normal dos poços parecidos. A fila vai do maior para o menor R$ em risco.',
     ],
     action: { kind: 'panel', label: 'Ver o cálculo completo', panel: 'method' },
   },
@@ -59,8 +59,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     question: 'O que é o esperado?',
     keywords: ['esperado', 'esperada', 'sombra', 'tracejada', 'linha tracejada', 'projecao', 'tendencia'],
     answer: [
-      'É a produção que o poço deveria ter no mês se nada de anormal tivesse acontecido. No gráfico do detalhe, é o ponto tracejado; a linha cheia é a produção real.',
-      'Ele só aparece quando há pelo menos dois meses importados.',
+      'É a vazão por dia produzido que o poço deveria ter no mês, pela curva de declínio dele: q(t) = qi × fator^t, ajustada nos últimos {trendWindow} válidos (com operação a partir de {rateMinUptime}). No detalhe do poço, a curva é a linha tracejada e a vazão real é a linha cheia.',
+      'Com menos de {curveMinMonths} válidos, o esperado é o último mês válido corrigido pela variação dos poços parecidos. Por padrão a curva não projeta alta: um poço que subiu depois de uma intervenção não vira "abaixo do esperado".',
     ],
     action: { kind: 'panel', label: 'Ver o cálculo completo', panel: 'method' },
   },
@@ -69,17 +69,18 @@ export const HELP_TOPICS: HelpTopic[] = [
     question: 'O que significa Investigar, Observar e Pode esperar?',
     keywords: ['investigar', 'observar', 'pode esperar', 'situacao', 'status', 'alerta', 'cor', 'significa', 'limite'],
     answer: [
-      'Investigar: produção {investigateDrop} ou mais abaixo do esperado, poço que parou, ou que operou menos de {uptimeInvestigate} do mês ficando {uptimeGap} abaixo da bacia (com perda). Observar: entre {observeDrop} e {investigateDrop} abaixo, ou tempo produzindo {uptimeGap} abaixo da bacia. Pode esperar: dentro do esperado.',
+      'Investigar: vazão por dia produzido {investigateDrop} ou mais abaixo da curva, poço que parou, ou que operou menos de {uptimeInvestigate} do mês ficando {uptimeGap} abaixo dos poços parecidos (com perda). Observar: entre {observeDrop} e {investigateDrop} abaixo, ou tempo produzindo {uptimeGap} abaixo dos parecidos. Pode esperar: dentro do esperado.',
       'Esses limites podem ser ajustados pela equipe em Parâmetros.',
       'Depois que você registra uma decisão, a situação passa a ser Visita marcada, Visitado ou Descartado.',
     ],
   },
   {
     id: 'loss',
-    question: 'Como a perda estimada é calculada?',
-    keywords: ['perda', 'prejuizo', 'reais', 'dinheiro', 'valor', 'barril', 'preco', '517'],
+    question: 'Como o R$ em risco é calculado?',
+    keywords: ['perda', 'risco', 'em risco', 'prejuizo', 'reais', 'dinheiro', 'valor', 'barril', 'preco', '517'],
     answer: [
-      'Perda = (esperado − real) × {lossDays} × {barrelPrice}. Com um só mês, a diferença vem das horas paradas além do normal da bacia.',
+      'R$ em risco = [(vazão esperada − real) × tempo operado + vazão esperada × tempo parado além do normal dos parecidos] × {lossDays} × {barrelPrice}. O detalhe do poço mostra as duas parcelas.',
+      'Sem produção no mês anterior (poço novo ou um só mês importado), só as horas paradas contam.',
       'Sobre o preço: {barrelPriceNote} O preço e os dias podem ser ajustados em Parâmetros.',
     ],
   },
@@ -119,13 +120,13 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: 'peers',
-    question: 'O que são os vizinhos?',
-    keywords: ['vizinho', 'vizinhos', 'referencia', 'comparar', 'comparacao', 'outras operadoras', 'bacia', 'pares'],
+    question: 'O que é um poço parecido?',
+    keywords: ['parecido', 'parecidos', 'vizinho', 'vizinhos', 'referencia', 'comparar', 'comparacao', 'outras operadoras', 'bacia', 'pares'],
     answer: [
-      'Vizinhos são os poços de outras operadoras na mesma bacia. Se eles também caíram, a queda pode ser do reservatório ou do mercado; se só o seu caiu, vale investigar.',
-      'A tela Vizinhos compara o poço com a mediana da bacia e mostra as operadoras da região.',
+      'Poço parecido é de outra operadora, da mesma bacia, produziu no mês ou no anterior, e tem vazão base (bbl por dia produzido no último mês válido) na faixa de {similarBand} em torno da do seu poço: 2× vai da metade ao dobro.',
+      'Com menos de {minPeers} na faixa, a comparação usa a bacia inteira; com poucos na bacia, o estado. O detalhe do poço diz qual critério foi usado. Dos parecidos saem o tempo de operação normal e o BSW de referência.',
     ],
-    action: { kind: 'route', label: 'Abrir vizinhos', to: '/vizinhos' },
+    action: { kind: 'route', label: 'Abrir poços parecidos', to: '/vizinhos' },
   },
   {
     id: 'search',
@@ -148,7 +149,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     question: 'Como escolho a minha operadora?',
     keywords: ['operadora', 'operador', 'empresa', 'minha', 'trocar', 'campo', 'filtrar campo'],
     answer: [
-      'Em Dados e fontes, no card Sua operadora, escolha a empresa e, se quiser, um campo. A fila passa a mostrar só esses poços; as outras operadoras viram vizinhos de comparação.',
+      'Em Dados e fontes, no card Sua operadora, escolha a empresa e, se quiser, um campo. A fila passa a mostrar só esses poços; as outras operadoras viram poços parecidos de comparação.',
     ],
     action: { kind: 'route', label: 'Ir para Dados e fontes', to: '/dados' },
   },
@@ -158,7 +159,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     keywords: ['bsw', 'agua', 'corte', 'horas', 'tempo produzindo', 'parado', 'parada', 'uptime'],
     answer: [
       'BSW é a fração de água no fluido produzido: água ÷ (petróleo + água). Tempo produzindo são as horas que o poço produziu no mês, informadas à ANP, divididas pelas horas do mês.',
-      'Os dois são comparados com a mediana dos vizinhos da bacia.',
+      'Os dois são comparados com a mediana dos poços parecidos. O tempo produzindo também normaliza a produção: petróleo ÷ tempo produzindo = vazão por dia produzido.',
     ],
   },
   {

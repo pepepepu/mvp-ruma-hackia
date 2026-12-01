@@ -17,12 +17,12 @@ export function ReportButton() {
         <p>{settings.operator}{settings.field ? ' · ' + settings.field : ''} · {monthLabel(summary.period)} · Produção por Poço (ANP)</p>
         <p>
           {fmt(totals.wells)} poços monitorados · {bbl(totals.petroleum, 0)} bbl/dia de petróleo · {fmt(totals.byStatus.Investigar)} para investigar ·{' '}
-          {money(totals.loss)} em perda mensal estimada.
+          {money(totals.loss)} em risco por mês.
         </p>
-        <h3>Maiores perdas estimadas</h3>
+        <h3>Maior R$ em risco</h3>
         <table>
           <tbody>
-            <tr><th>Poço</th><th>Campo</th><th>Petróleo</th><th>Perda/mês</th><th>Situação</th></tr>
+            <tr><th>Poço</th><th>Campo</th><th>Petróleo</th><th>R$ em risco/mês</th><th>Situação</th></tr>
             {topLosses.map((w) => (
               <tr key={w.wellId}><td>{w.wellId}</td><td>{w.field}</td><td>{bbl(w.petroleum)}</td><td>{money(w.loss)}</td><td>{w.status}</td></tr>
             ))}
@@ -30,7 +30,7 @@ export function ReportButton() {
         </table>
         {parameters && (
           <p className="muted">
-            Perda estimada a {paramText(parameters, 'barrelPrice')} e {paramText(parameters, 'lossDays')} por mês, a partir da diferença para o esperado ou do tempo parado acima do normal da bacia. {parameters.values.barrelPriceNote}
+            R$ em risco a {paramText(parameters, 'barrelPrice')} e {paramText(parameters, 'lossDays')} por mês: vazão por dia produzido abaixo da curva de declínio, mais as horas paradas além do normal dos poços parecidos. {parameters.values.barrelPriceNote}
           </p>
         )}
         <ActionButton icon="print" variant="primary" onClick={() => window.print()}>Imprimir ou salvar PDF</ActionButton>

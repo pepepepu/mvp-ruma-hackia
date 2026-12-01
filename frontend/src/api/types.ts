@@ -37,10 +37,20 @@ export interface QueueItem {
   hours: number
   uptime: number
   bsw: number | null
+  /** Vazão por dia produzido: petróleo ÷ fração do mês operada. */
+  rate: number | null
   previous: number | null
+  /** Petróleo esperado no mês (média diária) = real + perda. */
   expected: number | null
+  expectedRate: number | null
+  expectedSource: ExpectedSource | null
+  targetUptime: number
+  /** Desvio da vazão por dia produzido frente à esperada. */
   dev: number | null
+  rateLossBbl: number
+  downtimeLossBbl: number
   lossBbl: number
+  /** R$ em risco no mês. A fila é ordenada por ele. */
   loss: number
   alert: AlertState
   status: Status
@@ -53,12 +63,34 @@ export interface SeriesPoint {
   petroleum: number | null
   water: number | null
   uptime: number | null
+  rate: number | null
+}
+
+/** curve = curva de declínio; previous = último mês válido × variação dos parecidos; current = sem histórico. */
+export type ExpectedSource = 'curve' | 'previous' | 'current'
+export type PeerCriterion = 'basin-band' | 'basin' | 'state-band' | 'state'
+
+export interface DeclineCurve {
+  model: 'exponential'
+  qi: number
+  factor: number
+  decline: number
+  clamped: boolean
+  from: string
+  to: string
+  months: number
+  points: { period: string; rate: number }[]
 }
 
 export interface PeerStats {
+  criterion: PeerCriterion | null
+  rateMin: number | null
+  rateMax: number | null
+  baseRate: number | null
   count: number
   operators: number
   petroleum: number | null
+  rate: number | null
   bsw: number | null
   uptime: number | null
   factor: number | null
@@ -69,6 +101,7 @@ export interface QueueWellDetail extends QueueItem {
   stream: string
   installationType: string
   ownFactor: number | null
+  curve: DeclineCurve | null
   series: SeriesPoint[]
   peers: PeerStats
   queueSize: number
@@ -142,6 +175,8 @@ export interface NeighborWell {
   petroleum: number
   bsw: number | null
   uptime: number
+  rate: number | null
+  baseRate: number
   change: number | null
 }
 
@@ -151,6 +186,10 @@ export interface NeighborsResponse {
   basin: string
   period: string
   previousPeriod: string | null
+  criterion: PeerCriterion | null
+  baseRate: number | null
+  rateMin: number | null
+  rateMax: number | null
   operators: BasinOperator[]
   peers: { data: NeighborWell[]; meta: Pagination }
 }
@@ -213,6 +252,9 @@ export interface ParameterValues {
   ownFactorMin: number
   ownFactorMax: number
   trendWindow: number
+  curveMinMonths: number
+  rateMinUptime: number
+  similarBand: number
   trendAlert: number
   uptimeBarLow: number
   fieldHealthyLow: number

@@ -35,7 +35,7 @@ Chave primária: **(`well_id`, `period`)**. Por isso não existe registro duplic
 | `source_rows` | INTEGER | Linhas do CSV somadas neste registro. |
 | `source_file_id` | INTEGER | Arquivo de origem (`source_files.id`). Apagar o arquivo apaga seus registros (ON DELETE CASCADE). |
 
-Índices: `(period, operator)` para a fila de uma operadora em um mês, `(basin, period)` para comparar vizinhos da bacia e `(source_file_id)` para a limpeza na carga.
+Índices: `(period, operator)` para a fila de uma operadora em um mês, `(basin, period)` para comparar poços da bacia e `(source_file_id)` para a limpeza na carga.
 
 `bsw` e `uptime` **não são colunas**: são calculados na leitura (RN-30, RN-31).
 

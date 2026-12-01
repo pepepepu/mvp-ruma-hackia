@@ -8,7 +8,7 @@ import { DROP, twoMonthsDb } from './support/fixture.ts'
 import { startApp } from './support/helpers.ts'
 
 describe('parâmetros: padrões', () => {
-  it('os padrões são exatamente os valores que a fila sempre usou', () => {
+  it('os padrões são os documentados nas regras de negócio (seção 10)', () => {
     assert.deepEqual(DEFAULT_ENGINE_PARAMS, {
       barrelPrice: 517,
       lossDays: 30,
@@ -23,8 +23,11 @@ describe('parâmetros: padrões', () => {
       peerFactorMin: 0.7,
       peerFactorMax: 1.3,
       ownFactorMin: 0.85,
-      ownFactorMax: 1.1,
+      ownFactorMax: 1,
       trendWindow: 6,
+      curveMinMonths: 3,
+      rateMinUptime: 0.25,
+      similarBand: 2,
       trendAlertFactor: 0.97,
     })
   })
@@ -73,6 +76,9 @@ describe('API de parâmetros', () => {
     assert.deepEqual(range.body.error.details.map((d: any) => d.param).sort(), ['investigateDrop', 'lossDays'])
     const unknown = await api.put('/api/v1/parameters', { values: { foo: 1 } })
     assert.equal(unknown.status, 400)
+    const curve = await api.put('/api/v1/parameters', { values: { curveMinMonths: 8 } })
+    assert.equal(curve.status, 400, 'meses mínimos da curva maiores que a janela')
+    assert.equal(curve.body.error.details[0].param, 'curveMinMonths')
     const cross = await api.put('/api/v1/parameters', { values: { observeDrop: 12 } })
     assert.equal(cross.status, 400)
     assert.equal(cross.body.error.details[0].param, 'observeDrop')
@@ -96,7 +102,7 @@ describe('API de parâmetros', () => {
     const dropBefore = (await api.get(`/api/v1/queue/wells/${DROP}?operator=Petrobras`)).body
     assert.equal(dropBefore.alert, 'Investigar')
 
-    const saved = await api.put('/api/v1/parameters', { values: { investigateDrop: 40, observeDrop: 30, barrelPrice: 600, barrelPriceNote: 'Brent de teste' } })
+    const saved = await api.put('/api/v1/parameters', { values: { investigateDrop: 40, observeDrop: 25, barrelPrice: 600, barrelPriceNote: 'Brent de teste' } })
     assert.equal(saved.status, 200)
     assert.deepEqual([...saved.body.customized].sort(), ['barrelPrice', 'barrelPriceNote', 'investigateDrop', 'observeDrop'])
     assert.ok(saved.body.updatedAt)
@@ -104,7 +110,7 @@ describe('API de parâmetros', () => {
     const after = (await api.get(SUMMARY)).body
     assert.ok(after.totals.byStatus.Investigar < original.totals.byStatus.Investigar)
     const drop = (await api.get(`/api/v1/queue/wells/${DROP}?operator=Petrobras`)).body
-    assert.equal(drop.alert, 'Observar', 'o poço caiu cerca de 30%: abaixo do novo limite de 40%')
+    assert.equal(drop.alert, 'Observar', 'a vazão por dia produzido caiu 29%: entre os novos limites de 25% e 40%')
 
     // Salvar um valor igual ao padrão o tira da lista de alterados.
     const back = await api.put('/api/v1/parameters', { values: { barrelPrice: 517 } })

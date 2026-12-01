@@ -100,7 +100,7 @@ backend/
 │   │   │   ├── production.metrics.ts     BSW, tempo produzindo
 │   │   │   └── production.types.ts       formatos de resposta
 │   │   ├── queue/              fila de investigação
-│   │   │   ├── queue.engine.ts   cálculo (funções puras): esperado, perda, alerta, motivos, ordem
+│   │   │   ├── queue.engine.ts   cálculo (funções puras): vazão normalizada, curva de declínio, poços parecidos, R$ em risco, alerta, ordem
 │   │   │   ├── queue.dataset.ts  lê a produção do banco no formato do cálculo
 │   │   │   ├── queue.service.ts  cache, decisões sobrepostas, filtros e paginação
 │   │   │   ├── queue.csv.ts      exportação em CSV
@@ -139,7 +139,7 @@ O caminho de uma requisição: **rota → controller** (valida com zod) **→ se
 
 ## O que vem depois
 
-- Decidir os pontos em aberto da fila ([seção 7.4 das regras](docs/regras-de-negocio.md#74-pontos-em-aberto)): ordem pela perda, poço ausente do arquivo tratado como parado, decisões que expiram com o mês.
+- Decidir os pontos em aberto da fila ([seção 7.4 das regras](docs/regras-de-negocio.md#74-pontos-em-aberto)): piso de ruído no R$ em risco, curva hiperbólica para poços novos, poço ausente do arquivo tratado como parado, decisões que expiram com o mês.
 - Histórico de alterações de parâmetros (hoje só a data da última).
 - Autenticação: hoje qualquer pessoa com acesso à API pode decidir, importar e remover meses.
 - Publicar o backend (hoje só roda localmente) e apontar o frontend da Vercel para ele (`VITE_API_URL`).

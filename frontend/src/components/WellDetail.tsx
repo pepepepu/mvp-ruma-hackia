@@ -3,6 +3,7 @@ import styled from 'styled-components'
 import { getQueueWell } from '../api/ruma'
 import { useApiData } from '../api/useApiData'
 import { bbl, fmt, money, monthShort, pct, share } from '../domain/format'
+import { EXPECTED_SOURCE_TEXT, peerCriterionText } from '../domain/peers'
 import type { DecisionStatus } from '../domain/types'
 import { useParams, useRuma } from '../state/useRuma'
 import { theme as t } from '../theme/tokens'
@@ -30,6 +31,11 @@ const Section = styled.section`
   .note svg { flex: none; color: ${t.color.primaryText}; margin-top: 1px; }
   .loss { margin-top: 12px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 12px 14px; border-radius: 12px; background: ${t.color.amberSoft}; color: ${t.color.amber}; font-size: 12.5px; font-weight: 600; }
   .loss strong { font-size: 18px; letter-spacing: -0.02em; }
+  .split { display: grid; gap: 4px; margin-top: 8px; font-size: 12.5px; color: ${t.color.muted}; }
+  .split span { display: flex; justify-content: space-between; gap: 8px; }
+  .split b { color: ${t.color.text}; font-weight: 600; }
+  .caption { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: ${t.color.muted}; }
+  .caption code { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: ${t.color.primaryText}; }
 `
 const Actions = styled.div`
   display: flex;
@@ -67,6 +73,9 @@ export function WellDetail() {
   const status = r.status
   const multi = r.series.length > 1
   const change = r.previous ? r.petroleum / r.previous - 1 : null
+  const curveByPeriod = new Map(r.curve?.points.map((pt) => [pt.period, pt.rate]))
+  const curveLine = r.curve ? r.series.map((s) => curveByPeriod.get(s.period) ?? null) : undefined
+  const expectedRateLine = r.expectedRate !== null && r.expectedSource !== 'current' ? r.expectedRate : null
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -98,38 +107,50 @@ export function WellDetail() {
       <Section>
         <h3>Produção em {monthShort(r.period)} <small>médias diárias</small></h3>
         <MetricGrid>
-          <MetricTile icon="oil" label="Petróleo" value={bbl(r.petroleum)} unit="bbl/d" hint={change !== null ? `${pct(change)} vs mês anterior` : undefined} trend={change === null ? undefined : change < 0 ? 'down' : 'up'} />
+          <MetricTile icon="oil" label="Petróleo (média do mês)" value={bbl(r.petroleum)} unit="bbl/d" hint={change !== null ? `${pct(change)} vs mês anterior` : undefined} trend={change === null ? undefined : change < 0 ? 'down' : 'up'} />
+          <MetricTile icon="clock" label="Tempo produzindo" value={fmt(r.hours)} unit="h" hint={`${share(r.uptime)} do mês · normal ${share(r.targetUptime)}`} trend={r.uptime < params.uptimeBarLow / 100 ? 'down' : undefined} />
+          <MetricTile icon="trend" label="Vazão por dia produzido" value={r.rate === null ? '—' : bbl(r.rate)} unit="bbl/d" hint={r.dev !== null ? `${pct(r.dev)} vs esperado` : 'petróleo ÷ tempo produzindo'} trend={r.dev === null ? undefined : r.dev <= -params.observeDrop / 100 ? 'down' : undefined} />
+          <MetricTile icon="layers" label="Vazão esperada" value={expectedRateLine === null ? '—' : bbl(expectedRateLine)} unit="bbl/d" hint={r.expectedSource === 'curve' ? 'pela curva de declínio' : r.expectedSource === 'previous' ? 'último mês × parecidos' : 'sem histórico'} />
           <MetricTile icon="water" label="Água" value={bbl(r.water)} unit="bbl/d" hint={`BSW ${share(r.bsw)}`} />
           <MetricTile icon="gas" label="Gás" value={fmt(r.gas, r.gas < 10 ? 2 : 1)} unit="mil m³/d" />
-          <MetricTile icon="clock" label="Tempo produzindo" value={fmt(r.hours)} unit="h" hint={`${share(r.uptime)} do mês`} trend={r.uptime < params.uptimeBarLow / 100 ? 'down' : undefined} />
         </MetricGrid>
       </Section>
 
       {multi ? (
         <Section>
-        <h3>Histórico de petróleo <small>bbl/dia</small></h3>
-        <TrendChart labels={r.series.map((s) => monthShort(s.period))} values={r.series.map((s) => s.petroleum)} water={r.series.map((s) => s.water)} expected={r.expected} />
+        <h3>Curva de declínio <small>bbl por dia produzido</small></h3>
+        <TrendChart labels={r.series.map((s) => monthShort(s.period))} values={r.series.map((s) => s.rate)} water={r.series.map((s) => s.water)} expected={expectedRateLine} curve={curveLine} unit="bbl por dia produzido" />
         <ChartLegend
           items={[
-            { label: 'Petróleo', kind: 'line', color: 'chartReal' },
-            ...(r.expected !== null ? [{ label: 'Esperado', kind: 'dash' as const, color: 'chartShadow' as const }] : []),
+            { label: 'Vazão real', kind: 'line', color: 'chartReal' },
+            ...(expectedRateLine !== null ? [{ label: r.curve ? 'Curva ajustada' : 'Esperado', kind: 'dash' as const, color: 'chartShadow' as const }] : []),
             { label: 'Água (escala própria)', kind: 'area', color: 'chartGrid' },
           ]}
         />
+        {r.curve ? (
+          <p className="caption">
+            <code>q(t) = {bbl(r.curve.qi)} × {fmt(r.curve.factor, 3)}<sup>t</sup></code> · exponencial ajustada em {r.curve.months} meses ({monthShort(r.curve.from)} a {monthShort(r.curve.to)}),{' '}
+            {r.curve.decline > 0 ? `declínio de ${pct(-r.curve.decline)} ao mês` : 'sem declínio'}
+            {r.curve.clamped && ' (limitado pelos parâmetros)'}. Meses com operação abaixo de {params.rateMinUptime}% ficam fora do ajuste.
+          </p>
+        ) : (
+          r.expectedSource && <p className="caption">{EXPECTED_SOURCE_TEXT[r.expectedSource]}.</p>
+        )}
       </Section>
       ) : (
         <Section>
-          <p className="note"><Icon name="info" size={15} className="" />Com um mês importado, a fila usa o tempo parado e a comparação com a bacia. Importe os meses anteriores para ver o histórico e o esperado.</p>
+          <p className="note"><Icon name="info" size={15} className="" />Com um mês importado, a fila usa o tempo parado e a comparação com os poços parecidos. Importe os meses anteriores para ajustar a curva de declínio.</p>
         </Section>
       )}
 
       <Section>
-        <h3>Comparado aos vizinhos <small>{r.peers.count} poços de {r.peers.operators} operadoras</small></h3>
+        <h3>Comparado aos poços parecidos <small>{r.peers.count} poços de {r.peers.operators} operadoras</small></h3>
+        <p className="caption" style={{ margin: '0 0 12px' }}>{peerCriterionText(r.peers, r.basin, r.state)}{r.peers.rate !== null && ` Vazão mediana no mês: ${bbl(r.peers.rate)} bbl por dia produzido.`}</p>
         <div className="meters">
-          <Meter label="Tempo produzindo" value={r.uptime} display={share(r.uptime)} reference={r.peers.uptime} referenceLabel={`Mediana da bacia: ${share(r.peers.uptime)}`} tone={r.peers.uptime !== null && r.uptime < r.peers.uptime - params.uptimeGap / 100 ? 'amber' : 'primary'} />
-          <Meter label="Água no fluido (BSW)" value={r.bsw} display={share(r.bsw)} reference={r.peers.bsw} referenceLabel={`Mediana da bacia: ${share(r.peers.bsw)}`} tone={r.bsw !== null && r.peers.bsw !== null && r.bsw - r.peers.bsw >= params.waterMargin / 100 ? 'amber' : 'primary'} />
+          <Meter label="Tempo produzindo" value={r.uptime} display={share(r.uptime)} reference={r.peers.uptime} referenceLabel={`Mediana dos parecidos: ${share(r.peers.uptime)}`} tone={r.peers.uptime !== null && r.uptime < r.peers.uptime - params.uptimeGap / 100 ? 'amber' : 'primary'} />
+          <Meter label="Água no fluido (BSW)" value={r.bsw} display={share(r.bsw)} reference={r.peers.bsw} referenceLabel={`Mediana dos parecidos: ${share(r.peers.bsw)}`} tone={r.bsw !== null && r.peers.bsw !== null && r.bsw - r.peers.bsw >= params.waterMargin / 100 ? 'amber' : 'primary'} />
           {r.peers.factor !== null && (
-            <Meter label="Variação no mês" value={0.5 + (change ?? 0)} display={change === null ? '—' : pct(change)} reference={0.5 + (r.peers.factor - 1)} referenceLabel={`Vizinhos variaram ${pct(r.peers.factor - 1)}`} tone={change !== null && change < r.peers.factor - 1 - params.variationGap / 100 ? 'amber' : 'primary'} />
+            <Meter label="Variação no mês" value={0.5 + (change ?? 0)} display={change === null ? '—' : pct(change)} reference={0.5 + (r.peers.factor - 1)} referenceLabel={`Parecidos variaram ${pct(r.peers.factor - 1)}`} tone={change !== null && change < r.peers.factor - 1 - params.variationGap / 100 ? 'amber' : 'primary'} />
           )}
         </div>
       </Section>
@@ -138,7 +159,13 @@ export function WellDetail() {
         <h3>Por que está nessa posição?</h3>
         <ReasonList reasons={r.reasons} />
         {r.loss > 0 && (
-          <div className="loss"><span>Perda estimada ({bbl(r.lossBbl)} bbl/dia)</span><strong>{money(r.loss)}/mês</strong></div>
+          <>
+            <div className="loss"><span>R$ em risco ({bbl(r.lossBbl)} bbl/dia)</span><strong>{money(r.loss)}/mês</strong></div>
+            <div className="split">
+              <span>Vazão abaixo do esperado, nas horas operadas <b>{bbl(r.rateLossBbl)} bbl/dia</b></span>
+              <span>Horas paradas além do normal ({share(r.targetUptime)} do mês) <b>{bbl(r.downtimeLossBbl)} bbl/dia</b></span>
+            </div>
+          </>
         )}
       </Section>
 

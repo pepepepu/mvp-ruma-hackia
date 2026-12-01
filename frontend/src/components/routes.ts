@@ -10,7 +10,7 @@ export interface ViewDef {
 export const VIEWS: ViewDef[] = [
   { path: '/fila', title: 'Fila de investigação', icon: 'queue', section: 'Operação' },
   { path: '/pocos', title: 'Poços', icon: 'well' },
-  { path: '/vizinhos', title: 'Vizinhos', icon: 'peers' },
+  { path: '/vizinhos', title: 'Poços parecidos', icon: 'peers' },
   { path: '/intervencoes', title: 'Intervenções', icon: 'work' },
   { path: '/relatorios', title: 'Relatórios', icon: 'report', section: 'Análise' },
   { path: '/dados', title: 'Dados e fontes', icon: 'data' },

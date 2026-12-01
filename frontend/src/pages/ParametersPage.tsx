@@ -92,7 +92,7 @@ const Note = styled.p`
 
 const GROUPS: { group: ParameterDefinition['group']; title: string; subtitle: string; icon: 'alert' | 'trend' }[] = [
   { group: 'triage', title: 'Quem vai para a investigação', subtitle: 'Mudam a situação dos poços: quantos ficam em Investigar, Observar ou Pode esperar.', icon: 'alert' },
-  { group: 'value', title: 'Valor da perda', subtitle: 'Mudam só os valores em reais. A ordem da fila e as situações continuam as mesmas.', icon: 'trend' },
+  { group: 'value', title: 'Valor do R$ em risco', subtitle: 'Mudam só os valores em reais. A ordem da fila e as situações continuam as mesmas.', icon: 'trend' },
 ]
 
 /** Texto digitado → valor. Aceita vírgula ou ponto como separador decimal. */
@@ -113,7 +113,8 @@ function validate(def: ParameterDefinition, raw: string): string | null {
 function crossErrors(v: ParameterValues): Partial<Record<ParameterKey, string>> {
   const e: Partial<Record<ParameterKey, string>> = {}
   if (v.observeDrop >= v.investigateDrop) e.observeDrop = 'Precisa ser menor que a queda para investigar.'
-  if (v.uptimeInvestigate >= v.uptimeTarget) e.uptimeInvestigate = 'Precisa ser menor que a meta de operação sem vizinhos (Avançado).'
+  if (v.curveMinMonths > v.trendWindow) e.curveMinMonths = 'Não pode passar da janela da curva de declínio.'
+  if (v.uptimeInvestigate >= v.uptimeTarget) e.uptimeInvestigate = 'Precisa ser menor que a meta de operação sem poços parecidos (Avançado).'
   return e
 }
 
@@ -184,13 +185,13 @@ function ImpactTable({ current, preview }: { current: QueueImpact; preview: Queu
           </tr>
         ))}
         <tr>
-          <td>Perda/mês</td>
+          <td>R$ em risco/mês</td>
           <td>{moneyShort(current.loss)}</td>
           <td><b>{moneyShort(preview.loss)}</b></td>
           <td><Delta now={current.loss} next={preview.loss} money /></td>
         </tr>
         <tr>
-          <td>Perda em Investigar</td>
+          <td>R$ em risco em Investigar</td>
           <td>{moneyShort(current.investigateLoss)}</td>
           <td><b>{moneyShort(preview.investigateLoss)}</b></td>
           <td><Delta now={current.investigateLoss} next={preview.investigateLoss} money /></td>
@@ -313,7 +314,7 @@ function ParametersForm({ state }: { state: ParametersState }) {
               <Note>
                 {defs.filter((d) => d.group === 'advanced' && changes[d.key as keyof ParameterValues] !== undefined).length
                   ? 'Há alterações não salvas nesta seção.'
-                  : `${defs.filter((d) => d.group === 'advanced').length} parâmetros: vizinhos, tendência, meta de operação, água e cores das telas.`}
+                  : `${defs.filter((d) => d.group === 'advanced').length} parâmetros: poços parecidos, curva de declínio, meta de operação, água e cores das telas.`}
               </Note>
             )}
           </Card>
@@ -324,7 +325,7 @@ function ParametersForm({ state }: { state: ParametersState }) {
             {!settings.operator ? (
               <Note>Importe dados em Dados e fontes para ver o impacto das alterações na fila.</Note>
             ) : !changedKeys.length ? (
-              <Note>Altere um valor para ver, antes de salvar, quantos poços mudam de situação e quanto muda a perda.</Note>
+              <Note>Altere um valor para ver, antes de salvar, quantos poços mudam de situação e quanto muda o R$ em risco.</Note>
             ) : invalid ? (
               <Note>Corrija os campos marcados para ver o impacto.</Note>
             ) : !affectsQueue ? (

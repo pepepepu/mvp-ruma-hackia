@@ -28,12 +28,14 @@ const changesSchema = z.strictObject(
 )
 
 /** Regras que envolvem mais de um parâmetro, checadas sobre o conjunto final (salvo + alterações). */
-function crossRules(v: ParamValues): { param: string; message: string }[] {
-  const problems: { param: string; message: string }[] = []
+function crossRules(v: ParamValues): { param: string; message: string; involves: ParamKey[] }[] {
+  const problems: { param: string; message: string; involves: ParamKey[] }[] = []
   if (v.observeDrop >= v.investigateDrop)
-    problems.push({ param: 'observeDrop', message: `A queda para observar (${fmt(v.observeDrop)}%) precisa ser menor que a queda para investigar (${fmt(v.investigateDrop)}%).` })
+    problems.push({ param: 'observeDrop', message: `A queda para observar (${fmt(v.observeDrop)}%) precisa ser menor que a queda para investigar (${fmt(v.investigateDrop)}%).`, involves: ['observeDrop', 'investigateDrop'] })
+  if (v.curveMinMonths > v.trendWindow)
+    problems.push({ param: 'curveMinMonths', message: `Os meses mínimos para a curva (${fmt(v.curveMinMonths)}) não podem passar da janela da curva (${fmt(v.trendWindow)}).`, involves: ['curveMinMonths', 'trendWindow'] })
   if (v.uptimeInvestigate >= v.uptimeTarget)
-    problems.push({ param: 'uptimeInvestigate', message: `O tempo mínimo de operação (${fmt(v.uptimeInvestigate)}%) precisa ser menor que a meta de operação sem vizinhos (${fmt(v.uptimeTarget)}%).` })
+    problems.push({ param: 'uptimeInvestigate', message: `O tempo mínimo de operação (${fmt(v.uptimeInvestigate)}%) precisa ser menor que a meta de operação sem poços parecidos (${fmt(v.uptimeTarget)}%).`, involves: ['uptimeInvestigate', 'uptimeTarget'] })
   return problems
 }
 
@@ -55,6 +57,9 @@ export function toEngineParams(v: ParamValues): EngineParams {
     ownFactorMin: v.ownFactorMin,
     ownFactorMax: v.ownFactorMax,
     trendWindow: v.trendWindow,
+    curveMinMonths: v.curveMinMonths,
+    rateMinUptime: v.rateMinUptime / 100,
+    similarBand: v.similarBand,
     trendAlertFactor: 1 - v.trendAlert / 100,
   }
 }
@@ -78,7 +83,11 @@ export function createParametersService(repo: ParametersRepository) {
       )
     const changes = Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined)) as Partial<ParamValues>
     const values = { ...repo.read().values, ...changes } as ParamValues
+    // Só recusa o que a alteração em curso provoca. Um conjunto salvo antes de uma regra existir (ou editado por fora)
+    // não pode travar o salvamento de parâmetros que não têm relação com ele.
     const problems = crossRules(values)
+      .filter((x) => x.involves.some((k) => k in changes))
+      .map(({ param, message }) => ({ param, message }))
     if (problems.length) throw HttpError.badRequest('Parâmetros inválidos.', problems)
     return { changes, values }
   }

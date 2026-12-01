@@ -44,7 +44,7 @@ export function QueuePanel({ pageSize = 8 }: { pageSize?: number }) {
   const [page, setPage] = usePage([settings.operator, settings.field, filter, search, field].join('|'))
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const multi = (summary?.periods.length ?? 0) > 1
+  const multi = !!summary?.previousPeriod
 
   const { data, error, loading } = useApiData(
     (signal) => getQueue(settings, { status: filter, search, filterField: field || undefined, page, pageSize }, signal),
@@ -59,10 +59,10 @@ export function QueuePanel({ pageSize = 8 }: { pageSize?: number }) {
     { id: 'id', header: 'Poço', cell: (r) => <WellCell><b>{r.wellId}</b><small>{r.field}</small></WellCell> },
     { id: 'oil', header: 'Petróleo', align: 'right', cell: (r) => bbl(r.petroleum) },
     multi
-      ? { id: 'dev', header: 'Vs. esperado', align: 'right', cell: (r) => (r.dev === null ? '—' : <Delta $down={r.dev <= -params.observeDrop / 100}>{pct(r.dev)}</Delta>) }
+      ? { id: 'dev', header: 'Vazão vs. esperado', align: 'right', cell: (r) => (r.dev === null ? '—' : <Delta $down={r.dev <= -params.observeDrop / 100}>{pct(r.dev)}</Delta>) }
       : { id: 'bsw', header: 'BSW', align: 'right', cell: (r) => share(r.bsw) },
     { id: 'up', header: 'Operação', cell: (r) => <Uptime $low={r.uptime < params.uptimeBarLow / 100} style={{ ['--w' as string]: `${r.uptime * 100}%` }}><i />{share(r.uptime)}</Uptime> },
-    { id: 'loss', header: 'Perda/mês', align: 'right', cell: (r) => (r.loss ? money(r.loss) : '—') },
+    { id: 'loss', header: 'R$ em risco/mês', align: 'right', cell: (r) => (r.loss ? money(r.loss) : '—') },
     { id: 'status', header: 'Situação', cell: (r) => <Badge status={r.status} /> },
   ]
 
@@ -75,7 +75,7 @@ export function QueuePanel({ pageSize = 8 }: { pageSize?: number }) {
   return (
     <TableCard
       title="Poços por prioridade"
-      subtitle={`${settings.operator}${settings.field ? ' · ' + settings.field : ''} · ordenados pela perda estimada`}
+      subtitle={`${settings.operator}${settings.field ? ' · ' + settings.field : ''} · ordenados pelo R$ em risco`}
       icon="queue"
       reveal={false}
       toolbar={

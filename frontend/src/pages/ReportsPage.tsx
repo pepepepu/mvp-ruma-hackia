@@ -45,7 +45,7 @@ export function ReportsPage() {
           <StatGrid data-reveal>
             <StatCard label="Petróleo" value={bbl(totals.petroleum, 0)} hint="bbl/dia no mês" icon="oil" />
             <StatCard label="Água" value={bbl(totals.water, 0)} hint={`bbl/dia · BSW ${share(totals.bsw)}`} icon="water" />
-            <StatCard label="Perda estimada" value={moneyShort(totals.loss)} hint="por mês" icon="trend" tone="amber" />
+            <StatCard label="R$ em risco" value={moneyShort(totals.loss)} hint="por mês" icon="trend" tone="amber" />
             <StatCard label="Decisões" value={fmt(totals.decided)} hint={`de ${fmt(totals.alerts)} alertas`} icon="work" />
           </StatGrid>
           <Grid data-reveal>
@@ -66,11 +66,11 @@ export function ReportsPage() {
                   { id: 'b', header: 'BSW', align: 'right', cell: (f) => share(f.bsw) },
                   { id: 'u', header: 'Operação', align: 'right', cell: (f) => share(f.uptime) },
                   { id: 'i', header: 'Investigar', align: 'right', cell: (f) => (f.investigate ? <span className="pill amber">{f.investigate}</span> : '—') },
-                  { id: 'l', header: 'Perda/mês', align: 'right', cell: (f) => (f.loss ? money(f.loss) : '—') },
+                  { id: 'l', header: 'R$ em risco/mês', align: 'right', cell: (f) => (f.loss ? money(f.loss) : '—') },
                 ],
               }}
             />
-            <Card title="Maiores perdas" subtitle="Poços com mais petróleo deixado de produzir" icon="trend" reveal={false}>
+            <Card title="Maior R$ em risco" subtitle="Poços com mais petróleo deixado de produzir (vazão abaixo da curva e horas paradas)" icon="trend" reveal={false}>
               <BarList items={top.map((r) => ({ key: r.wellId, label: r.wellId, value: r.loss, display: moneyShort(r.loss), detail: `${r.field} · ${r.status}`, highlight: r.status === 'Investigar' }))} />
             </Card>
           </Grid>

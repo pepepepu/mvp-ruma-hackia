@@ -1,5 +1,5 @@
 /** Formatos de resposta das rotas da fila. Descritos em docs/endpoints.md. */
-import type { AlertState, BasinOperatorSummary, FieldSummary, PeerStats, Reason, SeriesPoint, Status } from './queue.engine.ts'
+import type { AlertState, BasinOperatorSummary, DeclineCurve, ExpectedSource, FieldSummary, PeerCriterion, PeerStats, Reason, SeriesPoint, Status } from './queue.engine.ts'
 import type { Decision } from '../decisions/decisions.types.ts'
 
 /** Um poço na fila (linha das tabelas). */
@@ -22,10 +22,24 @@ export interface QueueItem {
   hours: number
   uptime: number
   bsw: number | null
+  /** Vazão por dia produzido (petróleo ÷ fração do mês operada). */
+  rate: number | null
   previous: number | null
+  /** Petróleo esperado no mês (média diária) = real + perda. */
   expected: number | null
+  /** Vazão por dia produzido esperada (curva de declínio, ou último mês válido × variação dos parecidos). */
+  expectedRate: number | null
+  expectedSource: ExpectedSource | null
+  /** Fração do mês que o poço deveria operar (mediana dos parecidos, limitada). */
+  targetUptime: number
+  /** Desvio da vazão por dia produzido frente à esperada. */
   dev: number | null
+  /** Perda por vazão abaixo da esperada, nas horas em que operou (bbl/dia). */
+  rateLossBbl: number
+  /** Perda por horas paradas além do normal dos parecidos (bbl/dia). */
+  downtimeLossBbl: number
   lossBbl: number
+  /** R$ em risco no mês: lossBbl × dias × preço. A fila é ordenada por ele. */
   loss: number
   /** Alerta calculado. */
   alert: AlertState
@@ -41,6 +55,7 @@ export interface QueueWellDetail extends QueueItem {
   stream: string
   installationType: string
   ownFactor: number | null
+  curve: DeclineCurve | null
   series: SeriesPoint[]
   peers: PeerStats
   queueSize: number
@@ -87,6 +102,10 @@ export interface NeighborWell {
   petroleum: number
   bsw: number | null
   uptime: number
+  /** Vazão por dia produzido no mês; null sem produção. */
+  rate: number | null
+  /** Vazão base usada para decidir se é parecido. */
+  baseRate: number
   /** Variação do petróleo frente ao mês anterior; null sem mês anterior ou sem produção nele. */
   change: number | null
 }
@@ -97,6 +116,11 @@ export interface NeighborsResponse {
   basin: string
   period: string
   previousPeriod: string | null
+  /** Como os parecidos foram escolhidos e a faixa de vazão base usada. */
+  criterion: PeerCriterion | null
+  baseRate: number | null
+  rateMin: number | null
+  rateMax: number | null
   operators: BasinOperatorSummary[]
   peers: { data: NeighborWell[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }
 }

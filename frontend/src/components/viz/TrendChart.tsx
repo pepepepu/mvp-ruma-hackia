@@ -8,17 +8,19 @@ export interface TrendChartProps {
   values: (number | null)[]
   water?: (number | null)[]
   expected?: number | null
+  /** Curva ajustada, alinhada a `values` (null onde não há curva). O último ponto é o esperado. */
+  curve?: (number | null)[]
   unit?: string
   height?: number
 }
 
 const W = 360
 
-export function TrendChart({ labels, values, water, expected, unit = 'bbl/dia', height = 150 }: TrendChartProps) {
+export function TrendChart({ labels, values, water, expected, curve, unit = 'bbl/dia', height = 150 }: TrendChartProps) {
   const ref = useRef<SVGSVGElement>(null)
   const n = values.length
   const nums = values.map((x) => x ?? 0)
-  const hi = Math.max(...nums, expected ?? 0, 1e-6) * 1.08
+  const hi = Math.max(...nums, expected ?? 0, ...(curve ?? []).map((c) => c ?? 0), 1e-6) * 1.08
   const waterHi = Math.max(...(water ?? []).map((x) => x ?? 0), 1e-6)
   const left = 34
   const bottom = height - 22
@@ -27,6 +29,12 @@ export function TrendChart({ labels, values, water, expected, unit = 'bbl/dia', 
   const line = nums.map((val, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(val).toFixed(1)}`).join('')
   const last = n - 1
   const showExpected = expected !== null && expected !== undefined && n > 1
+  const curvePath = (curve ?? [])
+    .map((c, i) => (c === null ? null : [x(i), y(c)] as const))
+    .filter((pt): pt is readonly [number, number] => pt !== null)
+    .map(([px, py], i) => `${i ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`)
+    .join('')
+  const before = curve?.[last - 1] ?? nums[last - 1]
   const barW = Math.min(22, ((W - left) / Math.max(n, 1)) * 0.45)
   const step = Math.max(1, Math.ceil(n / 6))
 
@@ -41,7 +49,7 @@ export function TrendChart({ labels, values, water, expected, unit = 'bbl/dia', 
       gsap.from(ref.current!.querySelectorAll('[data-bar]'), { scaleY: 0, transformOrigin: 'bottom', duration: 0.6, stagger: 0.03, ease: 'power2.out' })
       gsap.from(ref.current!.querySelectorAll('[data-pop]'), { autoAlpha: 0, scale: 0.4, transformOrigin: 'center', duration: 0.4, delay: 0.6, ease: 'back.out(2)' })
     },
-    { dependencies: [values.join(), expected], scope: ref },
+    { dependencies: [values.join(), expected, curve?.join()], scope: ref },
   )
 
   return (
@@ -62,8 +70,8 @@ export function TrendChart({ labels, values, water, expected, unit = 'bbl/dia', 
       ))}
       {showExpected && (
         <>
-          <path d={`M${x(last - 1)} ${y(nums[last - 1])}L${x(last)} ${y(expected!)}L${x(last)} ${y(nums[last])}Z`} style={{ fill: v('chartLoss'), opacity: nums[last] < expected! ? 1 : 0 }} />
-          <path d={`M${x(last - 1)} ${y(nums[last - 1])}L${x(last)} ${y(expected!)}`} fill="none" strokeWidth="2" strokeDasharray="4 3" style={{ stroke: v('chartShadow') }} />
+          <path d={`M${x(last - 1)} ${y(before)}L${x(last)} ${y(expected!)}L${x(last)} ${y(nums[last])}Z`} style={{ fill: v('chartLoss'), opacity: nums[last] < expected! ? 1 : 0 }} />
+          <path d={curvePath || `M${x(last - 1)} ${y(nums[last - 1])}L${x(last)} ${y(expected!)}`} fill="none" strokeWidth="2" strokeDasharray="4 3" style={{ stroke: v('chartShadow') }} />
           <circle data-pop cx={x(last)} cy={y(expected!)} r="3.4" style={{ fill: v('surface'), stroke: v('chartShadow') }} strokeWidth="2" />
         </>
       )}

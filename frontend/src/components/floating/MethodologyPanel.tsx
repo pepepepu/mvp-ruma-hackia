@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import styled from 'styled-components'
+import { fmt } from '../../domain/format'
 import { paramText } from '../../domain/parameters'
 import { useRuma } from '../../state/useRuma'
 import { theme as t } from '../../theme/tokens'
@@ -9,11 +10,14 @@ import { ActionButton } from '../screen'
 import { Icon, type IconName } from '../Icon'
 import { FloatingPanel } from './FloatingPanel'
 
-const STEPS: { icon: IconName; title: string; text: string; formula: string }[] = [
-  { icon: 'data', title: 'Dados da ANP', text: 'Médias diárias de petróleo, água e gás e as horas produzidas de cada poço, mês a mês.', formula: 'Petróleo (bbl/dia) · Tempo de Produção' },
-  { icon: 'peers', title: 'Vizinhos da bacia', text: 'Poços de outras operadoras na mesma bacia: dão a variação típica do mês, o tempo de operação e o BSW de referência.', formula: 'mediana(mês ÷ mês anterior)' },
-  { icon: 'layers', title: 'Esperado', text: 'A produção do mês anterior corrigida, com o mesmo peso, pela tendência do próprio poço e pela variação dos vizinhos.', formula: 'anterior × ½ (tendência + vizinhos)' },
-  { icon: 'clock', title: 'Desvio e parada', text: 'Quanto o poço ficou abaixo do esperado. Com um único mês importado, mede o tempo parado além do normal da bacia.', formula: 'real ÷ esperado − 1' },
+type Step = { icon: IconName; title: string; text: string; formula: string }
+type P = (key: Parameters<typeof paramText>[1]) => string
+
+const steps = (p: P, band: string): Step[] => [
+  { icon: 'data', title: 'Produção normalizada', text: 'A média diária da ANP é dividida pela fração do mês em que o poço operou. Assim, horas paradas não se confundem com perda de vazão.', formula: 'vazão = petróleo ÷ tempo produzindo' },
+  { icon: 'trend', title: 'Curva de declínio', text: `Exponencial ajustada nos últimos ${p('trendWindow')} válidos do poço (com operação a partir de ${p('rateMinUptime')}). Com menos de ${p('curveMinMonths')}, usa o último mês válido corrigido pelos poços parecidos.`, formula: 'q(t) = qi × fator^t' },
+  { icon: 'peers', title: 'Poços parecidos', text: `Outra operadora, mesma bacia, produzindo no mês ou no anterior, com vazão base entre a do poço ÷ ${band} e × ${band}. Com menos de ${p('minPeers')}, alarga para a bacia inteira e depois para o estado.`, formula: 'mediana(tempo produzindo, BSW)' },
+  { icon: 'clock', title: 'Desvio e parada', text: 'O desvio compara a vazão real com a da curva. As horas paradas são medidas contra o tempo de operação normal dos poços parecidos.', formula: 'vazão real ÷ vazão esperada − 1' },
 ]
 
 const Wrap = styled.div`
@@ -76,7 +80,7 @@ export function MethodologyPanel({ onClose }: { onClose: () => void }) {
         <section data-panel-item>
           <h3>Passo a passo</h3>
           <Steps>
-            {STEPS.map((s) => (
+            {steps(p, fmt(parameters.values.similarBand, 1)).map((s) => (
               <li key={s.title}>
                 <span className="n"><Icon name={s.icon} size={18} className="" /></span>
                 <div>
@@ -98,18 +102,18 @@ export function MethodologyPanel({ onClose }: { onClose: () => void }) {
               <span style={{ left: '55.5%' }}>−{p('observeDrop')}</span>
             </div>
             <ul>
-              <li><Badge status="Investigar" /> produção {p('investigateDrop')} ou mais abaixo do esperado, parou de produzir, ou operou menos de {p('uptimeInvestigate')} do mês ficando {p('uptimeGap')} abaixo da bacia (com perda)</li>
-              <li><Badge status="Observar" /> produção entre {p('observeDrop')} e {p('investigateDrop')} abaixo do esperado, ou tempo produzindo {p('uptimeGap')} abaixo da bacia</li>
+              <li><Badge status="Investigar" /> vazão {p('investigateDrop')} ou mais abaixo da curva, parou de produzir, ou operou menos de {p('uptimeInvestigate')} do mês ficando {p('uptimeGap')} abaixo dos parecidos (com perda)</li>
+              <li><Badge status="Observar" /> vazão entre {p('observeDrop')} e {p('investigateDrop')} abaixo da curva, ou tempo produzindo {p('uptimeGap')} abaixo dos parecidos</li>
               <li><Badge status="Pode esperar" /> dentro do esperado</li>
             </ul>
           </Scale>
         </section>
 
         <section data-panel-item>
-          <h3>Perda estimada e ordem da fila</h3>
+          <h3>R$ em risco e ordem da fila</h3>
           <Loss>
-            <div className="formula">(esperado − real) <i>×</i> {p('lossDays')} <i>×</i> {p('barrelPrice')}</div>
-            <small className="muted">Com um só mês, a diferença vem das horas paradas além do normal da bacia, limitada a {p('downtimeCap')} a produção do mês. A fila vai da maior para a menor perda. {parameters.values.barrelPriceNote}</small>
+            <div className="formula">[(esperada − real) <i>×</i> operado <i>+</i> esperada <i>×</i> parado além do normal] <i>×</i> {p('lossDays')} <i>×</i> {p('barrelPrice')}</div>
+            <small className="muted">Vazões em bbl por dia produzido; tempos em fração do mês. Sem produção no mês anterior, só as horas paradas contam, limitadas a {p('downtimeCap')} a produção do mês. A fila vai do maior para o menor R$ em risco. {parameters.values.barrelPriceNote}</small>
           </Loss>
         </section>
 

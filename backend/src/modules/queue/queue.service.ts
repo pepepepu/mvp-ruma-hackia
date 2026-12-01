@@ -11,8 +11,10 @@ import { loadDataset } from './queue.dataset.ts'
 import {
   ALERT_STATES,
   analyze,
-  basinPeers,
   fieldsOf,
+  previousPeriodOf,
+  similarPeers,
+  rateOf,
   statusOf,
   STATUSES,
   summarizeFields,
@@ -103,7 +105,7 @@ export function createQueueService(db: Database) {
       operator: scope.operator,
       field: scope.field,
       period: periods.at(-1) ?? null,
-      previousPeriod: periods.length > 1 ? periods.at(-2)! : null,
+      previousPeriod: previousPeriodOf(periods),
       periods,
     }
   }
@@ -128,9 +130,15 @@ export function createQueueService(db: Database) {
       hours: r.hours,
       uptime: r6(r.uptime),
       bsw: r6n(r.bsw),
+      rate: r6n(r.rate),
       previous: r6n(r.previous),
       expected: r6n(r.expected),
+      expectedRate: r6n(r.expectedRate),
+      expectedSource: r.expectedSource,
+      targetUptime: r6(r.targetUptime),
       dev: r6n(r.dev),
+      rateLossBbl: r6(r.rateLossBbl),
+      downtimeLossBbl: r6(r.downtimeLossBbl),
       lossBbl: r6(r.lossBbl),
       loss: r.loss,
       alert: r.state,
@@ -231,9 +239,20 @@ export function createQueueService(db: Database) {
         stream: r.well.stream,
         installationType: r.well.installationType,
         ownFactor: r6n(r.ownFactor),
-        series: r.series.map((s) => ({ ...s, petroleum: r6n(s.petroleum), water: r6n(s.water), uptime: r6n(s.uptime) })),
+        curve: r.curve && {
+          ...r.curve,
+          qi: r6(r.curve.qi),
+          factor: r6(r.curve.factor),
+          decline: r6(r.curve.decline),
+          points: r.curve.points.map((x) => ({ period: x.period, rate: r6(x.rate) })),
+        },
+        series: r.series.map((s) => ({ ...s, petroleum: r6n(s.petroleum), water: r6n(s.water), uptime: r6n(s.uptime), rate: r6n(s.rate) })),
         peers: {
           ...r.peers,
+          rateMin: r6n(r.peers.rateMin),
+          rateMax: r6n(r.peers.rateMax),
+          baseRate: r6n(r.peers.baseRate),
+          rate: r6n(r.peers.rate),
           petroleum: r6n(r.peers.petroleum),
           bsw: r6n(r.peers.bsw),
           uptime: r6n(r.peers.uptime),
@@ -243,14 +262,15 @@ export function createQueueService(db: Database) {
       }
     },
 
-    /** Vizinhos de um poço (qualquer operadora): outras operadoras da mesma bacia, no mês da fila. */
+    /** Poços parecidos com um poço (de qualquer operadora), pela mesma definição da fila (RN-51). */
     neighbors(wellId: string, page: number, pageSize: number): NeighborsResponse {
-      const { dataset } = current()
+      const { dataset, params } = current()
       const well = dataset.wells.find((w) => w.id.toLowerCase() === wellId.toLowerCase())
       const period = dataset.periods.at(-1)
       if (!well || !period) throw HttpError.notFound(`Poço ${wellId} não encontrado.`)
-      const previous = dataset.periods.length > 1 ? dataset.periods.at(-2)! : null
-      const peers = basinPeers(dataset, well)
+      const previous = previousPeriodOf(dataset.periods)
+      const similar = similarPeers(dataset, well, params)
+      const peers = similar.wells
       const start = (page - 1) * pageSize
       return {
         wellId: well.id,
@@ -258,6 +278,10 @@ export function createQueueService(db: Database) {
         basin: well.basin,
         period,
         previousPeriod: previous,
+        criterion: similar.criterion,
+        baseRate: r6n(similar.baseRate),
+        rateMin: r6n(similar.rateMin),
+        rateMax: r6n(similar.rateMax),
         operators: summarizeOperators(dataset, well.basin).map((o) => ({
           ...o,
           petroleum: r6(o.petroleum),
@@ -266,17 +290,20 @@ export function createQueueService(db: Database) {
           uptime: r6n(o.uptime),
         })),
         peers: {
-          data: peers.slice(start, start + pageSize).map((p) => {
-            const m = p.months[period]!
+          data: peers.slice(start, start + pageSize).map(({ well: p, baseRate }) => {
+            const m = p.months[period]
+            const oil = m?.petroleum ?? 0
             const before = previous ? (p.months[previous]?.petroleum ?? 0) : 0
             return {
               wellId: p.id,
               operator: p.operator,
               field: p.field,
-              petroleum: r6(m.petroleum),
-              bsw: r6n(bswOf(m.petroleum, m.water)),
-              uptime: r6(uptimeOf(m.hours, period)),
-              change: before > 0 ? r6(m.petroleum / before - 1) : null,
+              petroleum: r6(oil),
+              bsw: r6n(m ? bswOf(m.petroleum, m.water) : null),
+              uptime: r6(m ? uptimeOf(m.hours, period) : 0),
+              rate: r6n(rateOf(m, period)?.rate ?? null),
+              baseRate: r6(baseRate),
+              change: before > 0 ? r6(oil / before - 1) : null,
             }
           }),
           meta: pagination(peers.length, page, pageSize),

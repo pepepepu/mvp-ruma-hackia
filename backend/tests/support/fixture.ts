@@ -13,7 +13,7 @@ export const DROP = '7-BA-463D-BA'
 /** Copia a amostra para outro mês, dividindo óleo, petróleo e água por factor(poço) e fixando 720 h. */
 export function shifted(factor: (id: string) => number, period: string): Uint8Array {
   const out = text
-    .split('\r\n')
+    .split(/\r?\n/)
     .map((line, i) => {
       if (!i || !line) return line
       const c = line.split(';')

@@ -8,6 +8,8 @@ const cell = (s: string | number) => {
   return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v
 }
 
+const SOURCE_LABEL = { curve: 'Curva de declínio', previous: 'Último mês × parecidos', current: 'Sem histórico (só horas paradas)' } as const
+
 const HEADER = [
   'Posição',
   ANP_COLUMNS.state,
@@ -23,10 +25,15 @@ const HEADER = [
   ANP_COLUMNS.hours,
   'BSW (%)',
   'Tempo produzindo (%)',
+  'Vazão por dia produzido (bbl/dia)',
+  'Vazão esperada (bbl/dia produzido)',
+  'Base do esperado',
   'Petróleo esperado (bbl/dia)',
-  'Desvio (%)',
+  'Desvio da vazão (%)',
+  'Perda por vazão (bbl/dia)',
+  'Perda por horas paradas (bbl/dia)',
   'Perda estimada (bbl/dia)',
-  'Perda estimada (R$/mês)',
+  'R$ em risco (R$/mês)',
   'Situação',
   'Motivos',
   'Observação',
@@ -49,8 +56,13 @@ export function queueCsv(items: QueueItem[]): string {
     num(r.hours, 0),
     num(r.bsw === null ? null : r.bsw * 100, 1),
     num(r.uptime * 100, 1),
+    num(r.rate),
+    num(r.expectedRate),
+    r.expectedSource ? SOURCE_LABEL[r.expectedSource] : '',
     num(r.expected),
     num(r.dev === null ? null : r.dev * 100, 1),
+    num(r.rateLossBbl),
+    num(r.downtimeLossBbl),
     num(r.lossBbl),
     r.loss,
     r.status,

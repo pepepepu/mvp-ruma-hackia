@@ -1,6 +1,6 @@
 # Ruma
 
-Saiba qual poço investigar primeiro. O Ruma lê a **Produção por Poço** publicada pela ANP, compara cada poço com o esperado e com os vizinhos da bacia e monta uma fila de investigação ordenada pela perda estimada em reais.
+Saiba qual poço investigar primeiro. O Ruma lê a **Produção por Poço** publicada pela ANP, normaliza a produção pelo tempo produzido, compara cada poço com a própria curva de declínio e com poços parecidos de outras operadoras, e monta uma fila de investigação ordenada pelo R$ em risco.
 
 | Pasta | O que é |
 |---|---|
@@ -50,4 +50,4 @@ O navegador guarda só a operadora e o campo escolhidos. Produção, fila, decis
 
 ## Parâmetros da fila
 
-Os limites que definem quem vai para a investigação (hoje 10% de queda para "Investigar", 3,5% para "Observar"), o preço do barril (R$ 517), os dias da perda (30) e os ajustes finos do cálculo **não ficam fixos no código**: a equipe ajusta tudo em **Análise → Parâmetros**, vê o impacto antes de salvar e pode voltar aos padrões a qualquer momento. A lista completa, com o que cada um muda, está na [seção 10 das regras de negócio](backend/docs/regras-de-negocio.md#10-parâmetros-da-fila).
+Os limites que definem quem vai para a investigação (hoje vazão por dia produzido 10% abaixo da curva de declínio para "Investigar", 3,5% para "Observar"), o preço do barril (R$ 517), os dias da perda (30), a curva de declínio, a definição de poço parecido e os ajustes finos do cálculo **não ficam fixos no código**: a equipe ajusta tudo em **Análise → Parâmetros**, vê o impacto antes de salvar e pode voltar aos padrões a qualquer momento. A lista completa, com o que cada um muda, está na [seção 10 das regras de negócio](backend/docs/regras-de-negocio.md#10-parâmetros-da-fila).

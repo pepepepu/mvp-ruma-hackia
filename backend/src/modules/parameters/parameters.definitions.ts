@@ -4,7 +4,7 @@
  *
  * Os valores ficam em unidades de gente (10 = 10%, 517 = R$ 517/bbl). A conversão para o
  * que o cálculo usa está em parameters.service.ts (toEngineParams).
- * Os padrões são os valores que a fila sempre usou: sem nenhum ajuste salvo, nada muda.
+ * Os padrões são os valores recomendados; o banco guarda só o que difere deles.
  */
 
 export type ParamGroup = 'triage' | 'value' | 'advanced'
@@ -43,7 +43,7 @@ export const PARAM_DEFINITIONS = [
   {
     key: 'investigateDrop',
     label: 'Queda para investigar',
-    description: 'Produção este percentual ou mais abaixo do esperado leva o poço para "Investigar".',
+    description: 'Vazão por dia produzido este percentual ou mais abaixo da curva de declínio leva o poço para "Investigar".',
     group: 'triage',
     unit: 'percent',
     type: 'number',
@@ -55,7 +55,7 @@ export const PARAM_DEFINITIONS = [
   {
     key: 'observeDrop',
     label: 'Queda para observar',
-    description: 'Produção a partir deste percentual abaixo do esperado (e menos que a queda para investigar) leva o poço para "Observar".',
+    description: 'Vazão por dia produzido a partir deste percentual abaixo da curva (e menos que a queda para investigar) leva o poço para "Observar".',
     group: 'triage',
     unit: 'percent',
     type: 'number',
@@ -67,7 +67,7 @@ export const PARAM_DEFINITIONS = [
   {
     key: 'uptimeInvestigate',
     label: 'Tempo mínimo de operação',
-    description: 'Poço que produziu menos que isso do mês, ficou abaixo do normal da bacia e tem perda vai para "Investigar". Também é o piso da meta de operação.',
+    description: 'Poço que produziu menos que isso do mês, ficou abaixo do normal dos poços parecidos e tem perda vai para "Investigar". Também é o piso da meta de operação.',
     group: 'triage',
     unit: 'percent',
     type: 'number',
@@ -78,8 +78,8 @@ export const PARAM_DEFINITIONS = [
   },
   {
     key: 'uptimeGap',
-    label: 'Distância do normal da bacia',
-    description: 'Pontos percentuais abaixo do tempo de operação típico dos vizinhos para o poço entrar em alerta ("Observar", ou "Investigar" junto com o tempo mínimo).',
+    label: 'Distância do normal dos parecidos',
+    description: 'Pontos percentuais abaixo do tempo de operação típico dos poços parecidos para o poço entrar em alerta ("Observar", ou "Investigar" junto com o tempo mínimo).',
     group: 'triage',
     unit: 'points',
     type: 'number',
@@ -93,7 +93,7 @@ export const PARAM_DEFINITIONS = [
   {
     key: 'barrelPrice',
     label: 'Preço do barril',
-    description: 'Converte a perda em barris por dia em reais. Não muda a ordem da fila nem quem é investigado: todos os poços são multiplicados pelo mesmo preço.',
+    description: 'Converte a perda em barris por dia em R$ em risco. Não muda a ordem da fila nem quem é investigado: todos os poços são multiplicados pelo mesmo preço.',
     group: 'value',
     unit: 'brl_per_bbl',
     type: 'number',
@@ -129,8 +129,8 @@ export const PARAM_DEFINITIONS = [
   // 3. Avançado: cálculo
   {
     key: 'uptimeTarget',
-    label: 'Meta de operação sem vizinhos',
-    description: 'Tempo de operação usado como normal quando o poço não tem vizinhos para comparar.',
+    label: 'Meta de operação sem poços parecidos',
+    description: 'Tempo de operação usado como normal quando o poço não tem poços parecidos para comparar.',
     group: 'advanced',
     section: 'calculation',
     unit: 'percent',
@@ -143,7 +143,7 @@ export const PARAM_DEFINITIONS = [
   {
     key: 'downtimeCap',
     label: 'Teto da perda por tempo parado',
-    description: 'Com um só mês no banco, a perda por horas paradas não passa deste múltiplo da produção do poço.',
+    description: 'Sem produção no mês anterior (poço novo ou um só mês no banco), a perda por horas paradas não passa deste múltiplo da produção do poço.',
     group: 'advanced',
     section: 'calculation',
     unit: 'times',
@@ -156,7 +156,7 @@ export const PARAM_DEFINITIONS = [
   {
     key: 'waterMargin',
     label: 'Margem de água (BSW)',
-    description: 'Pontos percentuais de água acima da mediana dos vizinhos para mostrar o motivo "água acima dos vizinhos". Não muda a situação nem a perda.',
+    description: 'Pontos percentuais de água acima da mediana dos poços parecidos para mostrar o motivo "água acima dos parecidos". Não muda a situação nem a perda.',
     group: 'advanced',
     section: 'calculation',
     unit: 'points',
@@ -168,8 +168,8 @@ export const PARAM_DEFINITIONS = [
   },
   {
     key: 'minPeers',
-    label: 'Mínimo de vizinhos',
-    description: 'Com menos poços de outras operadoras na bacia, a comparação usa os do mesmo estado. Também é o mínimo para calcular a variação dos vizinhos.',
+    label: 'Mínimo de poços parecidos',
+    description: 'Com menos poços parecidos na faixa de vazão, a comparação usa a bacia inteira; com menos poços de outras operadoras na bacia, usa o estado. Também é o mínimo para calcular a variação dos parecidos.',
     group: 'advanced',
     section: 'calculation',
     unit: 'wells',
@@ -181,9 +181,22 @@ export const PARAM_DEFINITIONS = [
     integer: true,
   },
   {
+    key: 'similarBand',
+    label: 'Faixa de vazão do poço parecido',
+    description: 'Poço parecido produz, por dia produzido, entre a vazão do poço dividida e multiplicada por este número (2 = da metade ao dobro).',
+    group: 'advanced',
+    section: 'calculation',
+    unit: 'times',
+    type: 'number',
+    default: 2,
+    min: 1.1,
+    max: 10,
+    step: 0.1,
+  },
+  {
     key: 'peerFactorMin',
-    label: 'Variação dos vizinhos: mínimo',
-    description: 'Menor variação mensal dos vizinhos aceita no esperado (0,7 = queda de 30%). Protege contra meses atípicos.',
+    label: 'Variação dos parecidos: mínimo',
+    description: 'Sem curva de declínio, o esperado é o último mês válido corrigido pela variação dos poços parecidos. Menor variação aceita (0,7 = queda de 30%).',
     group: 'advanced',
     section: 'calculation',
     unit: 'factor',
@@ -195,8 +208,8 @@ export const PARAM_DEFINITIONS = [
   },
   {
     key: 'peerFactorMax',
-    label: 'Variação dos vizinhos: máximo',
-    description: 'Maior variação mensal dos vizinhos aceita no esperado (1,3 = alta de 30%).',
+    label: 'Variação dos parecidos: máximo',
+    description: 'Maior variação mensal dos poços parecidos aceita no esperado sem curva (1,3 = alta de 30%).',
     group: 'advanced',
     section: 'calculation',
     unit: 'factor',
@@ -208,8 +221,8 @@ export const PARAM_DEFINITIONS = [
   },
   {
     key: 'ownFactorMin',
-    label: 'Tendência própria: mínimo',
-    description: 'Menor tendência mensal do próprio poço aceita no esperado (0,85 = queda de 15% ao mês).',
+    label: 'Curva de declínio: fator mínimo',
+    description: 'Menor fator mensal aceito na curva de declínio do poço (0,85 = queda de 15% ao mês). Um ajuste mais íngreme é limitado a este valor.',
     group: 'advanced',
     section: 'calculation',
     unit: 'factor',
@@ -221,21 +234,21 @@ export const PARAM_DEFINITIONS = [
   },
   {
     key: 'ownFactorMax',
-    label: 'Tendência própria: máximo',
-    description: 'Maior tendência mensal do próprio poço aceita no esperado (1,10 = alta de 10% ao mês).',
+    label: 'Curva de declínio: fator máximo',
+    description: 'Maior fator mensal aceito na curva de declínio do poço. 1 = a curva nunca projeta alta (um poço que subiu por intervenção não vira "abaixo do esperado"); 1,10 = aceita alta de até 10% ao mês.',
     group: 'advanced',
     section: 'calculation',
     unit: 'factor',
     type: 'number',
-    default: 1.1,
+    default: 1,
     min: 1,
     max: 3,
     step: 0.01,
   },
   {
     key: 'trendWindow',
-    label: 'Janela da tendência própria',
-    description: 'Quantos meses mais recentes com produção entram no cálculo da tendência do poço.',
+    label: 'Janela da curva de declínio',
+    description: 'Quantos meses válidos mais recentes (com produção e operação mínima) entram no ajuste da curva de declínio.',
     group: 'advanced',
     section: 'calculation',
     unit: 'months',
@@ -247,9 +260,36 @@ export const PARAM_DEFINITIONS = [
     integer: true,
   },
   {
+    key: 'curveMinMonths',
+    label: 'Meses mínimos para a curva',
+    description: 'Com menos meses válidos que isso, não há curva: o esperado é o último mês válido corrigido pela variação dos poços parecidos.',
+    group: 'advanced',
+    section: 'calculation',
+    unit: 'months',
+    type: 'number',
+    default: 3,
+    min: 2,
+    max: 24,
+    step: 1,
+    integer: true,
+  },
+  {
+    key: 'rateMinUptime',
+    label: 'Operação mínima para medir a vazão',
+    description: 'Meses em que o poço operou menos que isso do tempo ficam fora da curva e não geram desvio de vazão: a produção por dia produzido fica instável demais. As horas paradas continuam contando na perda.',
+    group: 'advanced',
+    section: 'calculation',
+    unit: 'percent',
+    type: 'number',
+    default: 25,
+    min: 1,
+    max: 100,
+    step: 1,
+  },
+  {
     key: 'trendAlert',
-    label: 'Queda mensal para o motivo "tendência"',
-    description: 'Tendência própria de queda a partir deste percentual ao mês aparece como motivo. Não muda a situação.',
+    label: 'Declínio mensal para o motivo "curva"',
+    description: 'Curva de declínio com queda a partir deste percentual ao mês aparece como motivo. Não muda a situação.',
     group: 'advanced',
     section: 'calculation',
     unit: 'percent',
@@ -289,8 +329,8 @@ export const PARAM_DEFINITIONS = [
   },
   {
     key: 'variationGap',
-    label: 'Variação abaixo dos vizinhos em destaque',
-    description: 'No detalhe do poço, a "Variação no mês" fica âmbar quando o poço variou este tanto de pontos abaixo dos vizinhos.',
+    label: 'Variação abaixo dos parecidos em destaque',
+    description: 'No detalhe do poço, a "Variação no mês" fica âmbar quando o poço variou este tanto de pontos abaixo dos poços parecidos.',
     group: 'advanced',
     section: 'display',
     unit: 'points',

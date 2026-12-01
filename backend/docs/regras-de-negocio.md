@@ -17,7 +17,7 @@ O backend é a fonte de verdade do Ruma:
 
 1. guarda a produção por poço em um banco local, que **persiste** entre reinicializações;
 2. **carrega sozinho** os CSVs que já temos (nov/2025 a out/2026) ao subir, e aceita novos CSVs enviados pela tela Dados e fontes;
-3. **calcula a fila de investigação** (esperado, desvio, perda em R$, situação, motivos);
+3. **calcula a fila de investigação** (vazão por dia produzido, curva de declínio, poços parecidos, R$ em risco, situação, motivos);
 4. **guarda as decisões** da triagem (visita marcada, visitado, descartado), compartilhadas por toda a equipe;
 5. **expõe** tudo por HTTP, com filtros e paginação. O frontend só exibe o que a API devolve.
 
@@ -42,6 +42,10 @@ A única coisa que fica no navegador é a escolha da operadora e do campo de cad
 | **Mm³/dia** | Mil metros cúbicos por dia (unidade do gás na ANP). |
 | **BSW** | *Basic Sediment and Water*: fração de água no fluido produzido. BSW de 0,95 significa que 95% do que sai do poço é água. |
 | **Tempo produzindo** (*uptime*) | Fração do mês em que o poço produziu: horas produzidas ÷ horas do mês. |
+| **Vazão por dia produzido** | Petróleo ÷ tempo produzindo. É a produção normalizada pelo tempo produzido, usada em todas as comparações da fila (RN-52). |
+| **Curva de declínio** | Exponencial q(t) = qi × fator^t ajustada no histórico do poço; dá a vazão esperada (RN-53). |
+| **Poço parecido** | Outra operadora, mesma bacia, produzindo no mês ou no anterior, com vazão base entre metade e o dobro da do poço (RN-51). |
+| **R$ em risco** | Perda do mês em reais: vazão abaixo da curva mais horas paradas além do normal dos parecidos. Ordena a fila (RN-55). |
 | **Carga** ou **seed** | Leitura dos CSVs da pasta `dadosPublicosPocos/` para dentro do banco. |
 
 ---
@@ -147,56 +151,117 @@ Estas métricas **não ficam gravadas**: são calculadas a cada resposta, com as
 
 ## 7. Fila de investigação
 
-*Código: `src/modules/queue/queue.engine.ts` (cálculo, funções puras) e `queue.service.ts` (cache, filtros, paginação).*
+*Código: `src/modules/queue/queue.engine.ts` (cálculo, funções puras) e `queue.service.ts` (cache, filtros, paginação). Testes: `tests/engine.ts` (regras em poços sintéticos) e `tests/queue.ts`.*
 
-As regras foram **trazidas do frontend sem nenhuma mudança** (mesmas fórmulas, limites e textos), e os testes de `tests/queue.ts` repetem os cenários que o frontend testava. Os pontos que parecem discutíveis estão em [7.4](#74-pontos-em-aberto) e não foram alterados de propósito.
+O método tem quatro ideias, nesta ordem:
+
+1. **Produção normalizada pelo tempo produzido** (RN-52): toda comparação usa bbl **por dia produzido**, para que horas paradas e perda de vazão sejam medidas separadamente.
+2. **Curva de declínio explícita** (RN-53): o esperado vem de uma exponencial ajustada no histórico do próprio poço, com parâmetros visíveis.
+3. **Definição clara de poço parecido** (RN-51): uma regra única, com critério e faixa devolvidos pela API.
+4. **Fila ordenada por R$ em risco** (RN-55, RN-58).
 
 > **Os números desta seção são os padrões.** Limites, faixas, preço do barril e dias da perda podem ser ajustados pela equipe na tela **Parâmetros** ([seção 10](#10-parâmetros-da-fila)). Os nomes entre crases (ex.: `investigateDrop`) são as chaves desses parâmetros.
 
-### 7.1 Quem entra e quem é vizinho
+### 7.1 Quem entra e quem é parecido
 
-**RN-50. A fila é de uma operadora** (e, opcionalmente, de um campo). Entram os poços dela que produziram petróleo **em algum mês do banco**. O cadastro de cada poço (operadora, campo, bacia) é o do mês mais recente em que ele aparece. O **mês da fila** é o mais recente do banco; o **mês anterior** é o penúltimo.
+**RN-50. A fila é de uma operadora** (e, opcionalmente, de um campo). Entram os poços dela que produziram petróleo **em algum mês do banco**. O cadastro de cada poço (operadora, campo, bacia) é o do mês mais recente em que ele aparece. O **mês da fila** é o mais recente do banco. O **mês anterior** é o penúltimo, **mas só se for o mês de calendário imediatamente anterior**. Se houver um buraco (ex.: out/2026 e depois jan/2027, sem nov e dez), não há mês anterior: o poço é medido só pelas horas paradas (`expectedSource = current`) até o mês faltante ser importado. Comparar com um mês distante trataria 3 meses como 1 e superestimaria o declínio.
 
-**RN-51. Vizinhos** de um poço são os poços **de outras operadoras** da mesma bacia que produziram em algum mês. Se forem menos de 3, valem os do mesmo estado. Dos vizinhos saem três referências do mês: mediana do petróleo, do BSW e do tempo produzindo (entre os que produziram no mês). Sai também a **variação dos vizinhos**: a mediana de "petróleo do mês ÷ petróleo do mês anterior", limitada entre 0,7 e 1,3, que só existe com pelo menos 3 vizinhos comparáveis.
+**RN-51. Poço parecido.** Um poço é parecido com o poço da fila quando atende **a todas** estas condições:
 
-### 7.2 Esperado, desvio e perda
+| Condição | Por quê |
+|---|---|
+| é de **outra operadora** | a referência não pode ter os mesmos problemas operacionais do poço |
+| está na **mesma bacia** | geologia e fluido parecidos |
+| **produziu no mês da fila ou no anterior** | um poço fechado há meses não diz nada sobre o mês |
+| tem **vazão base** entre a do poço ÷ 2 e × 2 (`similarBand`) | poço de porte parecido; um poço de 5 bbl/dia não é referência para um de 500 |
 
-**RN-52. Tendência própria.** Com pelo menos 2 meses anteriores com produção (ou seja, 3 meses no banco), é a taxa mensal composta entre o primeiro e o último dos até 6 meses mais recentes com produção, limitada entre 0,85 e 1,10.
+A **vazão base** de um poço é a vazão por dia produzido (RN-52) no **último mês válido antes do mês da fila**. Assim, a queda do próprio mês não muda quem é parecido. Sem mês válido anterior, vale a do mês da fila.
 
-**RN-53. Esperado** = petróleo do mês anterior × média dos fatores disponíveis (tendência própria e variação dos vizinhos). Sem nenhum fator, o esperado é o próprio mês anterior. Sem mês anterior com produção, não há esperado.
+Se a regra encontra menos de **3** poços (`minPeers`), ela é alargada em etapas, e a API diz qual etapa valeu em `peers.criterion`:
 
-**RN-54. Desvio** = real ÷ esperado − 1. Exemplo: −0,27 significa 27% abaixo do esperado.
+| `criterion` | Quem entra |
+|---|---|
+| `basin-band` | mesma bacia + faixa de vazão (a regra completa) |
+| `basin` | mesma bacia, qualquer vazão (poucos na faixa) |
+| `state-band` | mesmo estado + faixa de vazão (poucos de outras operadoras na bacia) |
+| `state` | mesmo estado, qualquer vazão |
 
-**RN-55. Perda estimada.**
+Nos dados reais (out/2026, 6.772 poços), 93% dos poços usam a regra completa (`basin-band`), 1% `state-band`, 4% `basin` e 1,5% `state`.
 
-- Com esperado: perda (bbl/dia) = esperado − real, nunca negativa.
-- Sem esperado (um único mês, por exemplo): perda = tempo parado além do normal da bacia. É calculada como produção × (meta ÷ tempo produzindo − 1), limitada a 3 vezes a produção. A meta é o tempo produzindo mediano dos vizinhos, limitado entre 50% e 100% (95% se não houver vizinhos).
-- Perda em R$/mês = perda bbl/dia × **30** (`lossDays`) × **R$ 517** (`barrelPrice`), arredondada.
+Dos parecidos saem, no mês da fila e entre os que produziram nele, as medianas de **tempo produzindo**, **BSW**, **petróleo** e **vazão por dia produzido**, e a **variação dos parecidos**: a mediana de "vazão do mês ÷ vazão do mês anterior", limitada entre 0,7 e 1,3 e calculada só com pelo menos 3 pares válidos. A tela **Poços parecidos** (`/wells/{id}/neighbors`) lista exatamente esses poços, do mais próximo ao mais distante em vazão base.
 
-### 7.3 Situação, motivos e ordem
+### 7.2 Vazão, curva de declínio e esperado
+
+**RN-52. Produção normalizada pelo tempo produzido.** A ANP publica a média diária do mês **corrido**. Um poço que produziu 100 bbl/dia em metade do mês aparece com 50. Por isso:
+
+```text
+vazão por dia produzido = petróleo (bbl/dia) ÷ tempo produzindo (fração do mês, RN-31)
+```
+
+- Sem horas informadas e com produção (2 a 8 poços por mês), considera-se o mês inteiro.
+- Um mês é **válido** para a curva quando o poço produziu e operou pelo menos **25%** do mês (`rateMinUptime`). Abaixo disso, poucas horas viram uma vazão instável. O mês sai do ajuste e não gera desvio, mas as horas paradas continuam contando na perda (RN-55).
+
+**RN-53. Curva de declínio.** É uma **exponencial (Arps, b = 0)** ajustada por mínimos quadrados em ln(vazão) × mês, nos **6** meses válidos mais recentes antes do mês da fila (`trendWindow`):
+
+```text
+q(t) = qi × fator^t        declínio mensal = 1 − fator
+```
+
+- O eixo do tempo é o **mês de calendário**, não a posição na lista: meses faltando no histórico não distorcem o fator mensal.
+- Precisa de pelo menos **3** meses válidos (`curveMinMonths`). Se o mínimo configurado for maior que a janela, vale a janela.
+- O fator é limitado entre **0,85** (queda de 15% ao mês) e **1** (`ownFactorMin`/`ownFactorMax`). Se o ajuste passar do limite, o fator é limitado e a curva é reajustada para passar pelo meio dos pontos (`curve.clamped = true`).
+- **Por padrão, a curva nunca projeta alta.** Um poço que subiu depois de uma intervenção não fica "abaixo do esperado" só porque a reta extrapolaria a subida. Nos dados reais (out/2026), permitir alta de 10% ao mês levava "Investigar" de 1.841 para 2.286 poços, quase todos por extrapolar uma subida.
+- A API devolve a curva inteira em `curve`: `qi`, `factor`, `decline`, meses usados (`from`, `to`, `months`) e o valor em cada mês até o da fila (`points`).
+
+**Vazão esperada** do mês da fila (`expectedRate`), e de onde ela vem (`expectedSource`):
+
+| `expectedSource` | Quando | Vazão esperada |
+|---|---|---|
+| `curve` | produziu no mês anterior e tem curva | o último ponto da curva |
+| `previous` | produziu no mês anterior, mas tem menos de 3 meses válidos | vazão do último mês válido × variação dos parecidos (ou × 1, sem ela) |
+| `current` | não produziu no mês anterior (poço novo, retomado ou um só mês no banco) | a própria vazão do mês: só as horas paradas são medidas |
+
+Sem produção no mês anterior não há comparação de vazão. Assim, um poço parado há meses não ganha uma perda "eterna" por uma curva antiga.
+
+**RN-54. Desvio** = vazão real ÷ vazão esperada − 1, nas duas primeiras origens. Exemplo: −0,27 significa vazão por dia produzido 27% abaixo da curva. Não há desvio quando o poço operou menos que `rateMinUptime` ou quando a origem é `current`.
+
+### 7.3 R$ em risco, situação, motivos e ordem
+
+**RN-55. R$ em risco.** É a perda do mês, separada em duas parcelas em bbl/dia:
+
+```text
+perda por vazão        = máx(0, vazão esperada × tempo operado − petróleo)    (rateLossBbl)
+perda por horas paradas = vazão esperada × máx(0, meta − tempo operado)       (downtimeLossBbl)
+R$ em risco            = (perda por vazão + perda por horas paradas) × 30 dias × R$ 517
+```
+
+- A **meta** de operação (`targetUptime`) é o tempo produzindo mediano dos parecidos, limitado entre 50% (`uptimeInvestigate`) e 100%. Sem parecidos, vale 95% (`uptimeTarget`).
+- Com origem `current`, a perda por horas paradas é limitada a 3 vezes a produção do mês (`downtimeCap`).
+- `expected` (petróleo esperado, média do mês corrido) = petróleo real + perda. É o número do CSV e do relatório.
+- Um poço que parou (petróleo 0, produzindo no mês anterior) tem perda = vazão esperada × meta.
 
 **RN-56. Situação calculada (alerta).**
 
 | Alerta | Quando |
 |---|---|
-| **Investigar** | parou de produzir (zero no mês, com produção no anterior); **ou** desvio de −10% ou pior; **ou** operou menos de 50% do mês, ficou 20 pontos ou mais abaixo da meta e tem perda |
-| **Observar** | desvio entre −3,5% e −10%; **ou** operou 20 pontos ou mais abaixo da meta |
+| **Investigar** | parou de produzir (zero no mês, com produção no anterior); **ou** desvio de vazão de −10% ou pior; **ou** operou menos de 50% do mês, ficou 20 pontos ou mais abaixo da meta e tem perda |
+| **Observar** | desvio de vazão entre −3,5% e −10%; **ou** operou 20 pontos ou mais abaixo da meta |
 | **Pode esperar** | todos os outros |
 
-**RN-57. Motivos** ("Por que está nessa posição?"): parou de produzir; tempo produzindo baixo; produção abaixo do esperado (a partir de −3,5%); água 15 pontos ou mais acima da mediana dos vizinhos; tendência própria de queda acima de 3% ao mês.
+**RN-57. Motivos** ("Por que está nessa posição?"): parou de produzir; tempo produzindo baixo frente aos parecidos; vazão por dia produzido abaixo da curva (a partir de −3,5%); água 15 pontos ou mais acima da mediana dos parecidos; curva com declínio acima de 3% ao mês.
 
-**RN-58. Ordem da fila:** maior perda em R$ primeiro; empate → Investigar, Observar, Pode esperar; depois maior produção; depois código do poço. A **posição** (`rank`) é sempre a da fila completa: buscar ou filtrar não renumera os poços.
+**RN-58. Ordem da fila:** maior **R$ em risco** primeiro; empate → Investigar, Observar, Pode esperar; depois maior produção; depois código do poço. A **posição** (`rank`) é sempre a da fila completa: buscar ou filtrar não renumera os poços.
 
-**RN-59. Cache.** A produção é lida do banco uma vez e mantida em memória, e cada fila (operadora + campo) também. Tudo é refeito quando a **versão dos dados** muda, ou seja, a cada importação ou remoção de mês, inclusive se feita por outro processo (`npm run seed`). A primeira consulta depois de subir leva cerca de 0,5 s; as seguintes, milissegundos.
+**RN-59. Cache.** A produção é lida do banco uma vez e mantida em memória, e cada fila (operadora + campo) também. Tudo é refeito quando a **versão dos dados** muda (a cada importação ou remoção de mês, inclusive se feita por outro processo com `npm run seed`) ou quando os parâmetros mudam. Calcular uma fila leva de 10 ms a 350 ms (3R Potiguar e PetroRecôncavo, as maiores); as consultas seguintes levam milissegundos.
 
 ### 7.4 Pontos em aberto
 
-Regras herdadas do frontend que merecem decisão do time antes de serem mudadas:
-
-- A ordem é só pela perda, e qualquer diferença gera perda. Por isso um poço "Pode esperar" (1% abaixo do esperado, por exemplo) pode ficar acima de um "Investigar" com perda menor.
-- ~~A perda mensal usa sempre 30 dias, e o preço de R$ 517/bbl é fixo no código.~~ Resolvido: preço, dias e todos os limites são ajustáveis na tela Parâmetros ([seção 10](#10-parâmetros-da-fila)). Os dias continuam um número fixo por mês (não os dias reais do calendário).
+- **A ordem é só pelo R$ em risco**, e qualquer diferença gera valor. Um poço "Pode esperar" com 3% de queda de vazão num poço grande pode ficar acima de um "Investigar" pequeno. É intencional (a fila prioriza dinheiro), mas vale discutir um piso de ruído.
+- **Poços novos** declinam mais rápido que uma exponencial (o declínio costuma ser hiperbólico, b > 0). Com 3 a 6 meses de histórico, a curva exponencial tende a **superestimar** o esperado deles. Um ajuste hiperbólico precisa de mais meses do que temos hoje (12).
+- Uma queda que **persiste** continua gerando R$ em risco nos meses seguintes, até a janela da curva absorvê-la. Antes, o esperado partia do mês anterior e "esquecia" a queda em um mês.
+- No Amazonas, a única outra operadora é a Eneva, com poços de gás e pouco óleo. Os poços da Petrobras ali caem para o critério `state` (qualquer vazão), e a meta de operação vai para o piso de 50%.
 - Um poço que **some do arquivo** da ANP conta como "parou de produzir", mas 36% dos que somem voltam produzindo no mês seguinte. Hoje isso não é ajustável.
-- Poços só de gás (sem petróleo em nenhum mês) ficam fora da fila, e o gás não entra na perda.
+- Poços só de gás (sem petróleo em nenhum mês) ficam fora da fila, e o gás não entra no R$ em risco.
 - Decisões não expiram: um poço descartado num mês continua "Descartado" nos meses seguintes, mesmo que piore (ver RN-64).
 - O cartão de campo mostra "poços sem alerta" pelo alerta calculado, ignorando decisões, enquanto a contagem "Investigar" considera as decisões.
 
@@ -251,12 +316,16 @@ Fatos medidos nos 12 arquivos de `dadosPublicosPocos/` (nov/2025 a out/2026). Aj
 
 **RN-70. Um conjunto de parâmetros para toda a equipe.** Os parâmetros ficam no servidor e valem para todo mundo. Não há um conjunto por pessoa, por operadora ou por campo.
 
-**RN-71. Os padrões são os valores de sempre.** Sem nada salvo, a fila é idêntica à de antes dos parâmetros existirem. Isso foi conferido nos dados reais: zero diferença em 6.772 poços de 37 operadoras. O banco guarda **só o que difere do padrão**. Salvar um valor igual ao padrão apaga o ajuste.
+**RN-71. Padrões.** Sem nada salvo, valem os padrões da tabela abaixo. O banco guarda **só o que difere do padrão**, e salvar um valor igual ao padrão apaga o ajuste.
+*Com a curva de declínio, a vazão normalizada e os poços parecidos (seção 7), a fila deixou de ser idêntica à do frontend original. Em out/2026, nos 6.772 poços de 37 operadoras: Investigar 2.377 → 1.841, Observar 856 → 642, R$ em risco total R$ 225 mi → R$ 179 mi por mês.*
 
 **RN-72. Validação.** Cada valor tem uma faixa (tabela abaixo); os inteiros não aceitam decimais; parâmetros desconhecidos são recusados. Também há duas regras entre parâmetros:
 
 - a queda para observar precisa ser **menor** que a queda para investigar;
-- o tempo mínimo de operação precisa ser **menor** que a meta de operação sem vizinhos.
+- o tempo mínimo de operação precisa ser **menor** que a meta de operação sem poços parecidos;
+- os meses mínimos para a curva **não podem passar** da janela da curva.
+
+Essas regras só recusam o que a **alteração em curso** provoca. Um conjunto salvo antes de uma regra existir não trava o salvamento de parâmetros sem relação com ele.
 
 Um valor inválido é recusado inteiro (400), e nada é gravado.
 
@@ -270,7 +339,7 @@ Um valor inválido é recusado inteiro (400), e nada é gravado.
 
 - **Quem vai para a investigação:** muda a situação dos poços (e, por consequência, a ordem dos empates e as contagens).
 - **Valor da perda:** muda só os valores em R$. Como todos os poços são multiplicados pelo mesmo preço e pelos mesmos dias, **a ordem da fila e as situações não mudam**.
-- **Avançado · cálculo:** muda o esperado, a meta de operação e os motivos.
+- **Avançado · cálculo:** muda a curva de declínio, quem é poço parecido, a meta de operação e os motivos.
 - **Avançado · destaques nas telas:** muda só cores na interface (nada no cálculo).
 
 ### Todos os parâmetros
@@ -279,16 +348,16 @@ Um valor inválido é recusado inteiro (400), e nada é gravado.
 
 | Parâmetro | Chave | Padrão | Faixa aceita | O que faz |
 |---|---|---|---|---|
-| Queda para investigar | `investigateDrop` | 10 % | 1 a 90 | Produção este percentual ou mais abaixo do esperado leva o poço para "Investigar". |
-| Queda para observar | `observeDrop` | 3,5 % | 0,5 a 89 | Produção a partir deste percentual abaixo do esperado (e menos que a queda para investigar) leva o poço para "Observar". |
-| Tempo mínimo de operação | `uptimeInvestigate` | 50 % | 5 a 95 | Poço que produziu menos que isso do mês, ficou abaixo do normal da bacia e tem perda vai para "Investigar". Também é o piso da meta de operação. |
-| Distância do normal da bacia | `uptimeGap` | 20 pontos | 1 a 80 | Pontos percentuais abaixo do tempo de operação típico dos vizinhos para o poço entrar em alerta ("Observar", ou "Investigar" junto com o tempo mínimo). |
+| Queda para investigar | `investigateDrop` | 10 % | 1 a 90 | Vazão por dia produzido este percentual ou mais abaixo da curva leva o poço para "Investigar". |
+| Queda para observar | `observeDrop` | 3,5 % | 0,5 a 89 | Vazão a partir deste percentual abaixo da curva (e menos que a queda para investigar) leva o poço para "Observar". |
+| Tempo mínimo de operação | `uptimeInvestigate` | 50 % | 5 a 95 | Poço que produziu menos que isso do mês, ficou abaixo do normal dos parecidos e tem perda vai para "Investigar". Também é o piso da meta de operação. |
+| Distância do normal dos parecidos | `uptimeGap` | 20 pontos | 1 a 80 | Pontos percentuais abaixo do tempo de operação típico dos poços parecidos para o poço entrar em alerta ("Observar", ou "Investigar" junto com o tempo mínimo). |
 
 #### Valor da perda
 
 | Parâmetro | Chave | Padrão | Faixa aceita | O que faz |
 |---|---|---|---|---|
-| Preço do barril | `barrelPrice` | 517 R$/bbl | 1 a 5000 | Converte a perda em barris por dia em reais. Não muda a ordem da fila nem quem é investigado: todos os poços são multiplicados pelo mesmo preço. |
+| Preço do barril | `barrelPrice` | 517 R$/bbl | 1 a 5000 | Converte a perda em barris por dia em R$ em risco. Não muda a ordem da fila nem quem é investigado: todos os poços são multiplicados pelo mesmo preço. |
 | Dias por mês na perda | `lossDays` | 30 dias | 1 a 31 (inteiro) | Quantos dias a perda diária é multiplicada para virar perda mensal. Também não muda a ordem da fila. |
 | Referência do preço | `barrelPriceNote` | Premissa do pitch: Brent US$ 91,49 × R$ 5,65. | até 200 caracteres | De onde vem o preço (cotação, câmbio, data). Aparece no painel "Como a fila é calculada" e na ajuda. |
 
@@ -296,16 +365,19 @@ Um valor inválido é recusado inteiro (400), e nada é gravado.
 
 | Parâmetro | Chave | Padrão | Faixa aceita | O que faz |
 |---|---|---|---|---|
-| Meta de operação sem vizinhos | `uptimeTarget` | 95 % | 10 a 100 | Tempo de operação usado como normal quando o poço não tem vizinhos para comparar. |
-| Teto da perda por tempo parado | `downtimeCap` | 3 × | 0,5 a 20 | Com um só mês no banco, a perda por horas paradas não passa deste múltiplo da produção do poço. |
-| Margem de água (BSW) | `waterMargin` | 15 pontos | 1 a 100 | Pontos percentuais de água acima da mediana dos vizinhos para mostrar o motivo "água acima dos vizinhos". Não muda a situação nem a perda. |
-| Mínimo de vizinhos | `minPeers` | 3 poços | 1 a 50 (inteiro) | Com menos poços de outras operadoras na bacia, a comparação usa os do mesmo estado. Também é o mínimo para calcular a variação dos vizinhos. |
-| Variação dos vizinhos: mínimo | `peerFactorMin` | 0,7 fator | 0,1 a 1 | Menor variação mensal dos vizinhos aceita no esperado (0,7 = queda de 30%). Protege contra meses atípicos. |
-| Variação dos vizinhos: máximo | `peerFactorMax` | 1,3 fator | 1 a 3 | Maior variação mensal dos vizinhos aceita no esperado (1,3 = alta de 30%). |
-| Tendência própria: mínimo | `ownFactorMin` | 0,85 fator | 0,1 a 1 | Menor tendência mensal do próprio poço aceita no esperado (0,85 = queda de 15% ao mês). |
-| Tendência própria: máximo | `ownFactorMax` | 1,1 fator | 1 a 3 | Maior tendência mensal do próprio poço aceita no esperado (1,10 = alta de 10% ao mês). |
-| Janela da tendência própria | `trendWindow` | 6 meses | 2 a 24 (inteiro) | Quantos meses mais recentes com produção entram no cálculo da tendência do poço. |
-| Queda mensal para o motivo "tendência" | `trendAlert` | 3 % | 0,1 a 50 | Tendência própria de queda a partir deste percentual ao mês aparece como motivo. Não muda a situação. |
+| Meta de operação sem poços parecidos | `uptimeTarget` | 95 % | 10 a 100 | Tempo de operação usado como normal quando o poço não tem poços parecidos para comparar. |
+| Teto da perda por tempo parado | `downtimeCap` | 3 × | 0,5 a 20 | Sem produção no mês anterior, a perda por horas paradas não passa deste múltiplo da produção do poço. |
+| Margem de água (BSW) | `waterMargin` | 15 pontos | 1 a 100 | Pontos percentuais de água acima da mediana dos parecidos para mostrar o motivo "água". Não muda a situação nem a perda. |
+| Mínimo de poços parecidos | `minPeers` | 3 poços | 1 a 50 (inteiro) | Com menos parecidos na faixa de vazão, a comparação usa a bacia inteira; com menos de outras operadoras na bacia, o estado (RN-51). Também é o mínimo de pares para a variação dos parecidos. |
+| Faixa de vazão do poço parecido | `similarBand` | 2 × | 1,1 a 10 | Parecido tem vazão base entre a do poço ÷ este número e × este número (2 = da metade ao dobro). |
+| Variação dos parecidos: mínimo | `peerFactorMin` | 0,7 fator | 0,1 a 1 | Sem curva, o esperado é o último mês válido × variação dos parecidos. Menor variação aceita (0,7 = queda de 30%). |
+| Variação dos parecidos: máximo | `peerFactorMax` | 1,3 fator | 1 a 3 | Maior variação aceita (1,3 = alta de 30%). |
+| Curva de declínio: fator mínimo | `ownFactorMin` | 0,85 fator | 0,1 a 1 | Menor fator mensal da curva (0,85 = queda de 15% ao mês). |
+| Curva de declínio: fator máximo | `ownFactorMax` | 1 fator | 1 a 3 | Maior fator mensal da curva. 1 = a curva nunca projeta alta. |
+| Janela da curva de declínio | `trendWindow` | 6 meses | 2 a 24 (inteiro) | Meses válidos mais recentes que entram no ajuste da curva. |
+| Meses mínimos para a curva | `curveMinMonths` | 3 meses | 2 a 24 (inteiro) | Com menos meses válidos, não há curva (RN-53). |
+| Operação mínima para medir a vazão | `rateMinUptime` | 25 % | 1 a 100 | Meses com operação abaixo disso ficam fora da curva e não geram desvio de vazão. |
+| Declínio mensal para o motivo "curva" | `trendAlert` | 3 % | 0,1 a 50 | Curva com queda a partir deste percentual ao mês aparece como motivo. Não muda a situação. |
 
 #### Avançado · destaques nas telas
 
@@ -313,5 +385,5 @@ Um valor inválido é recusado inteiro (400), e nada é gravado.
 |---|---|---|---|---|
 | Barra de operação em destaque abaixo de | `uptimeBarLow` | 75 % | 1 a 100 | Na fila e no detalhe do poço, o tempo de operação fica âmbar abaixo deste percentual do mês. |
 | Campo em destaque abaixo de | `fieldHealthyLow` | 80 % | 1 a 100 | No cartão do campo, o anel "sem alerta" fica âmbar quando menos que este percentual dos poços está em "Pode esperar". |
-| Variação abaixo dos vizinhos em destaque | `variationGap` | 5 pontos | 0 a 100 | No detalhe do poço, a "Variação no mês" fica âmbar quando o poço variou este tanto de pontos abaixo dos vizinhos. |
+| Variação abaixo dos parecidos em destaque | `variationGap` | 5 pontos | 0 a 100 | No detalhe do poço, a "Variação no mês" fica âmbar quando o poço variou este tanto de pontos abaixo dos vizinhos. |
 

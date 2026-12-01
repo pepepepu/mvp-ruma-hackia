@@ -53,10 +53,10 @@ Todo erro tem o mesmo formato:
 |---|---|---|
 | [`GET /api/v1/queue`](#get-apiv1queue) | Fila paginada, com busca e filtros. | Fila, Poços, Intervenções |
 | [`GET /api/v1/queue/summary`](#get-apiv1queuesummary) | Totais, resumo por campo e maiores perdas. | Fila, Poços, Relatórios, menu |
-| [`GET /api/v1/queue/wells/{wellId}`](#get-apiv1queuewellswellid) | Detalhe de um poço da fila. | Fila, Vizinhos |
-| [`GET /api/v1/queue/wells`](#get-apiv1queuewells) | Lista leve de todos os poços da fila. | Seletor em Vizinhos |
+| [`GET /api/v1/queue/wells/{wellId}`](#get-apiv1queuewellswellid) | Detalhe de um poço da fila. | Fila, Poços parecidos |
+| [`GET /api/v1/queue/wells`](#get-apiv1queuewells) | Lista leve de todos os poços da fila. | Seletor em Poços parecidos |
 | [`GET /api/v1/queue/export.csv`](#get-apiv1queueexportcsv) | Fila completa em CSV. | Botão Exportar |
-| [`GET /api/v1/wells/{wellId}/neighbors`](#get-apiv1wellswellidneighbors) | Vizinhos de outras operadoras, paginados. | Vizinhos |
+| [`GET /api/v1/wells/{wellId}/neighbors`](#get-apiv1wellswellidneighbors) | Poços parecidos (RN-51), paginados. | Poços parecidos |
 | [`GET /api/v1/fields`](#get-apiv1fields) | Campos de uma operadora. | Dados e fontes, filtros |
 | [`GET /api/v1/decisions`](#decisões) | Todas as decisões. | — |
 | [`PUT /api/v1/decisions/{wellId}`](#decisões) | Registra uma decisão. | Detalhe do poço |
@@ -126,32 +126,39 @@ curl "http://localhost:3333/api/v1/queue?operator=Petrobras&search=luc"
   "data": [
     {
       "rank": 1,
-      "wellId": "1-BRSA-769-AM",
-      "wellOperatorName": "1ICB1AM",
+      "wellId": "7-ROU-38D-BA",
+      "wellOperatorName": "7-ROU-38D-BA",
       "operator": "Petrobras",
-      "field": "ARARA AZUL",
-      "fields": ["ARARA AZUL"],
-      "basin": "Solimões",
-      "state": "Amazonas",
-      "installation": "Polo Arara",
-      "api": 49.2,
+      "field": "RIACHO OURICURI",
+      "fields": ["RIACHO OURICURI"],
+      "basin": "Recôncavo",
+      "state": "Bahia",
+      "installation": "Estação Coletora Riacho Ouricuri",
+      "api": 36.5,
       "period": "2026-10",
-      "petroleum": 1060.6632,
-      "water": 22.847,
-      "gas": 426.6452,
-      "hours": 744,
-      "uptime": 1,
-      "bsw": 0.021086,
-      "previous": 1259.19,
-      "expected": 1457.497317,
-      "dev": -0.272271,
-      "lossBbl": 396.834117,
-      "loss": 6154897,
+      "petroleum": 182.6307,
+      "water": 826.3029,
+      "gas": 1.1731,
+      "hours": 743,
+      "uptime": 0.998656,
+      "bsw": 0.818986,
+      "rate": 182.876502,
+      "previous": 271.411,
+      "expected": 310.409758,
+      "expectedRate": 310.827537,
+      "expectedSource": "curve",
+      "targetUptime": 0.988575,
+      "dev": -0.411646,
+      "rateLossBbl": 127.779058,
+      "downtimeLossBbl": 0,
+      "lossBbl": 127.779058,
+      "loss": 1981853,
       "alert": "Investigar",
       "status": "Investigar",
       "decision": null,
       "reasons": [
-        { "kind": "drop", "tone": "amber", "text": "Produção 27,2% abaixo do esperado (1.457,5 bbl/dia esperados, 1.060,7 reais)." }
+        { "kind": "drop", "tone": "amber", "text": "Vazão por dia produzido 41,2% abaixo da curva de declínio (310,8 bbl/dia esperados, 182,9 reais)." },
+        { "kind": "trend", "tone": "neutral", "text": "Curva de declínio: queda de 6,8% ao mês (ajustada em 3 meses)." }
       ]
     }
   ],
@@ -165,16 +172,21 @@ curl "http://localhost:3333/api/v1/queue?operator=Petrobras&search=luc"
 
 | Campo | Significado |
 |---|---|
-| `rank` | Posição na fila completa (1 = maior perda). |
+| `rank` | Posição na fila completa (1 = maior R$ em risco). |
+| `rate` | Vazão por dia produzido: petróleo ÷ tempo produzindo (RN-52). `null` sem produção. |
 | `previous` | Petróleo do mês anterior (bbl/dia); `null` com um só mês no banco. |
-| `expected` | Petróleo esperado (RN-53); `null` sem mês anterior com produção. |
-| `dev` | Desvio: real ÷ esperado − 1. |
-| `lossBbl` / `loss` | Perda estimada em bbl/dia e em R$/mês (RN-55). |
+| `expectedRate` | Vazão por dia produzido esperada (RN-53). |
+| `expectedSource` | De onde vem a vazão esperada: `curve` (curva de declínio), `previous` (último mês válido × variação dos parecidos) ou `current` (sem produção no mês anterior; só mede horas paradas). |
+| `expected` | Petróleo esperado no mês (média do mês corrido) = real + perda; `null` com origem `current`. |
+| `targetUptime` | Tempo de operação normal: mediana dos poços parecidos, limitada (RN-55). |
+| `dev` | Desvio da vazão: real ÷ esperada − 1 (RN-54). |
+| `rateLossBbl` / `downtimeLossBbl` | As duas parcelas da perda em bbl/dia: vazão abaixo da esperada nas horas operadas, e horas paradas além do normal (RN-55). |
+| `lossBbl` / `loss` | Perda total em bbl/dia e **R$ em risco** por mês (RN-55). A fila é ordenada por `loss`. |
 | `alert` | Alerta calculado (RN-56). |
 | `status` | O que a tela mostra: a decisão, se houver; senão, o alerta. |
 | `decision` | A decisão registrada (`status`, `note`, `period`, `decidedAt`) ou `null`. |
 | `reasons` | Motivos (RN-57). `tone`: `amber` = grave, `primary` = atenção, `neutral` = informativo. |
-| `meta.previousPeriod` | Mês usado para o esperado; `null` com um mês só. |
+| `meta.previousPeriod` | Mês anterior ao da fila; `null` com um mês só. |
 
 Uma operadora que não existe devolve a fila vazia (`total: 0`), e não erro.
 
@@ -234,7 +246,7 @@ curl "http://localhost:3333/api/v1/queue/summary?operator=Petrobras"
 
 ## `GET /api/v1/queue/wells/{wellId}`
 
-Detalhe de um poço **dentro de uma fila** (`operator` obrigatório, `field` opcional): tudo de `/queue` mais a série mensal, as estatísticas dos vizinhos usadas no cálculo, a tendência própria e o tamanho da fila.
+Detalhe de um poço **dentro de uma fila** (`operator` obrigatório, `field` opcional): tudo de `/queue` mais a série mensal, a curva de declínio, os poços parecidos usados no cálculo e o tamanho da fila.
 
 ```bash
 curl "http://localhost:3333/api/v1/queue/wells/1-BRSA-769-AM?operator=Petrobras"
@@ -244,9 +256,29 @@ Campos além dos de `/queue`:
 
 | Campo | Significado |
 |---|---|
-| `series[]` | `{ period, petroleum, water, uptime }` de cada mês do banco; `null` nos meses em que o poço não aparece. |
-| `peers` | `{ count, operators, petroleum, bsw, uptime, factor }`: vizinhos (RN-51). `factor` é a variação mediana do mês. |
-| `ownFactor` | Tendência própria mensal (RN-52), ou `null`. |
+| `series[]` | `{ period, petroleum, water, uptime, rate }` de cada mês do banco; `null` nos meses em que o poço não aparece. `rate` é a vazão por dia produzido. |
+| `curve` | Curva de declínio (RN-53) ou `null`: `{ model, qi, factor, decline, clamped, from, to, months, points[] }`. `points` traz a vazão da curva de `from` até o mês da fila; o último ponto é a vazão esperada. |
+| `peers` | Poços parecidos (RN-51): `{ criterion, rateMin, rateMax, baseRate, count, operators, petroleum, rate, bsw, uptime, factor }`. `criterion` diz qual etapa da regra valeu (`basin-band`, `basin`, `state-band`, `state`); `rateMin`/`rateMax` é a faixa de vazão base, ou `null` sem faixa. |
+| `ownFactor` | Fator mensal da curva (igual a `curve.factor`), ou `null`. |
+
+Exemplo de `curve` e `peers` do mesmo poço:
+
+```json
+{
+  "curve": {
+    "model": "exponential", "qi": 384.439836, "factor": 0.931602, "decline": 0.068398, "clamped": false,
+    "from": "2026-07", "to": "2026-09", "months": 3,
+    "points": [
+      { "period": "2026-07", "rate": 384.439836 }, { "period": "2026-08", "rate": 358.144883 },
+      { "period": "2026-09", "rate": 333.648455 }, { "period": "2026-10", "rate": 310.827537 }
+    ]
+  },
+  "peers": {
+    "criterion": "basin-band", "rateMin": 140.183587, "rateMax": 560.734347, "baseRate": 280.367174,
+    "count": 6, "operators": 2, "petroleum": 354.3553, "rate": 359.685777, "bsw": 0.732816, "uptime": 0.988575, "factor": 1.018165
+  }
+}
+```
 | `contract`, `stream`, `installationType` | Cadastro da ANP. |
 | `queueSize` | Quantos poços a fila tem. |
 
@@ -266,7 +298,7 @@ Todos os poços da fila, só com código, campo e posição. Serve para preenche
 
 ## `GET /api/v1/queue/export.csv`
 
-A fila completa (`operator` obrigatório, `field` opcional) em CSV: colunas da ANP mais posição, BSW, tempo produzindo, esperado, desvio, perda, situação, motivos e observação. Separado por ponto e vírgula, com vírgula decimal, em UTF-8 com BOM (abre direto no Excel). Vem como anexo, com o nome `ruma-fila-<operadora>-<mês>.csv`.
+A fila completa (`operator` obrigatório, `field` opcional) em CSV: colunas da ANP mais posição, BSW, tempo produzindo, vazão por dia produzido, vazão esperada e sua origem, petróleo esperado, desvio da vazão, as duas parcelas da perda, R$ em risco, situação, motivos e observação. Separado por ponto e vírgula, com vírgula decimal, em UTF-8 com BOM (abre direto no Excel). Vem como anexo, com o nome `ruma-fila-<operadora>-<mês>.csv`.
 
 ```bash
 curl -OJ "http://localhost:3333/api/v1/queue/export.csv?operator=Petrobras"
@@ -276,7 +308,7 @@ curl -OJ "http://localhost:3333/api/v1/queue/export.csv?operator=Petrobras"
 
 ## `GET /api/v1/wells/{wellId}/neighbors`
 
-Vizinhos de um poço de **qualquer** operadora: as operadoras da mesma bacia e os poços de outras operadoras produzindo no mês da fila, do mais parecido em produção ao menos.
+Poços parecidos com um poço de **qualquer** operadora, pela mesma regra da fila (RN-51), do mais próximo ao mais distante em vazão base. Traz também as operadoras da bacia.
 
 | Parâmetro | Tipo | Padrão |
 |---|---|---|
@@ -294,21 +326,25 @@ curl "http://localhost:3333/api/v1/wells/7-BA-463D-BA/neighbors?pageSize=2"
   "basin": "Recôncavo",
   "period": "2026-10",
   "previousPeriod": "2026-09",
+  "criterion": "basin-band",
+  "baseRate": 17.288284,
+  "rateMin": 8.644142,
+  "rateMax": 34.576568,
   "operators": [
     { "operator": "Petrobras", "wells": 654, "petroleum": 10824.0449, "perWell": 11.346, "bsw": 0.967368, "uptime": 0.922715 },
     { "operator": "PetroRecôncavo", "wells": 259, "petroleum": 3774.4563, "perWell": 10.0919, "bsw": 0.899405, "uptime": 0.991935 }
   ],
   "peers": {
     "data": [
-      { "wellId": "7-MG-327-BA", "operator": "PetroRecôncavo", "field": "MIRANGA", "petroleum": 10.8964, "bsw": 0.989472, "uptime": 0.997312, "change": -0.123774 },
-      { "wellId": "7-RO-93-BA", "operator": "PetroRecôncavo", "field": "REMANSO", "petroleum": 10.9039, "bsw": 0.387796, "uptime": 0.995968, "change": -0.063295 }
+      { "wellId": "7-CS-258-BA", "operator": "PetroRecôncavo", "field": "CASSARONGONGO", "petroleum": 16.5534, "bsw": 0.727105, "uptime": 1, "rate": 16.5534, "baseRate": 17.296469, "change": -0.038956 },
+      { "wellId": "7-MG-215-BA", "operator": "PetroRecôncavo", "field": "MIRANGA", "petroleum": 16.5611, "bsw": 0.954948, "uptime": 1, "rate": 16.5611, "baseRate": 17.32384, "change": 0.019703 }
     ],
-    "meta": { "page": 1, "pageSize": 2, "total": 442, "totalPages": 221 }
+    "meta": { "page": 1, "pageSize": 2, "total": 219, "totalPages": 110 }
   }
 }
 ```
 
-`operators` traz **todas** as operadoras da bacia, inclusive a do poço, com medianas por poço (`perWell`, `bsw`, `uptime`). `peers` só traz poços de outras operadoras, e só da mesma bacia: diferente das estatísticas de `peers` no detalhe do poço, que usam o estado quando a bacia tem menos de 3 poços comparáveis (RN-51). Por isso uma bacia com uma só operadora (ex.: Solimões) mostra lista vazia aqui.
+`criterion`, `baseRate`, `rateMin` e `rateMax` dizem qual regra escolheu os poços (RN-51). `peers` é exatamente o conjunto usado nas medianas de `peers` no detalhe do poço. Um parecido pode ter `petroleum: 0` no mês, se produziu só no mês anterior. `operators` traz **todas** as operadoras da bacia, inclusive a do poço, com medianas por poço (`perWell`, `bsw`, `uptime`).
 
 ---
 

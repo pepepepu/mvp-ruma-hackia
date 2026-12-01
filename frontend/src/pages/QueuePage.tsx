@@ -38,12 +38,12 @@ export function QueuePage() {
             <StatCard
               label="Para investigar"
               value={fmt(totals.byStatus.Investigar)}
-              hint={`${moneyShort(totals.investigateLoss)} em perda/mês · ${fmt(totals.byStatus.Observar)} em observação`}
+              hint={`${moneyShort(totals.investigateLoss)} em risco/mês · ${fmt(totals.byStatus.Observar)} em observação`}
               icon="alert"
               tone="amber"
             />
             <StatCard label="Petróleo no mês" value={bbl(totals.petroleum, 0)} hint={`bbl/dia · BSW ${share(totals.bsw)}`} icon="oil" />
-            <StatCard label="Perda estimada" value={moneyShort(totals.loss)} hint={parameters ? `Por mês, a ${paramText(parameters, 'barrelPrice')}` : 'Por mês'} icon="trend" />
+            <StatCard label="R$ em risco" value={moneyShort(totals.loss)} hint={parameters ? `Por mês, a ${paramText(parameters, 'barrelPrice')}` : 'Por mês'} icon="trend" />
           </StatGrid>
           <div className="columns" data-reveal>
             <QueuePanel />

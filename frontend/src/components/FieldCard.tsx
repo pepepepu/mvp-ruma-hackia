@@ -63,7 +63,7 @@ export function FieldCard({ summary: s, active, onClick }: { summary: FieldSumma
       <div className="foot">
         <span>BSW <b>{share(s.bsw)}</b></span>
         <span>Operação <b>{share(s.uptime)}</b></span>
-        <span>Perda <b>{s.loss ? moneyShort(s.loss) : '—'}</b></span>
+        <span>Em risco <b>{s.loss ? moneyShort(s.loss) : '—'}</b></span>
       </div>
     </Root>
   )
