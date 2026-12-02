@@ -7,8 +7,7 @@ const KEY = 'ruma.theme'
 
 function initialTheme(): ThemeName {
   try {
-    const saved = localStorage.getItem(KEY)
-    if (saved === 'light' || saved === 'dark') return saved
+    localStorage.removeItem(KEY)
   } catch {
   }
   return 'light'
@@ -24,10 +23,6 @@ export function useTheme() {
 
   useEffect(() => {
     apply(theme)
-    try {
-      localStorage.setItem(KEY, theme)
-    } catch {
-    }
   }, [theme])
 
   const toggle = useCallback(

@@ -217,6 +217,8 @@ export const openApiDocument = {
           },
           { name: 'search', in: 'query', description: 'Busca por código do poço, nome no operador, campo ou instalação (sem diferenciar maiúsculas e acentos).', schema: { type: 'string', maxLength: 120 }, example: 'luc' },
           textFilter('filterField', 'Mostra só poços deste campo principal, mantendo a numeração da fila.', 'LESTE DO URUCU'),
+          { name: 'sort', in: 'query', description: 'Ordena as linhas por R$ em risco (`loss`) ou desvio vs. esperado (`dev`). Sem informar, vale a ordem da fila. Poços sem valor ficam no fim.', schema: { type: 'string', enum: ['loss', 'dev'] } },
+          { name: 'dir', in: 'query', description: 'Direção de `sort`.', schema: { type: 'string', enum: ['asc', 'desc'], default: 'desc' } },
           { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
           { name: 'pageSize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 200, default: 20 } },
         ],

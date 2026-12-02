@@ -2,12 +2,12 @@ import { useNavigate } from 'react-router-dom'
 import { getQueue } from '../api/ruma'
 import { useApiData, useClampPage, usePage } from '../api/useApiData'
 import { Badge } from '../components/Badge'
-import { TableCard } from '../components/cards'
+import { TableCard, WellCell } from '../components/cards'
 import { ActionButton, EmptyState, MainScreenTemplate, NoDataState } from '../components/screen'
 import { monthShort } from '../domain/format'
 import { useRuma } from '../state/useRuma'
 
-const PAGE_SIZE = 12
+const PAGE_SIZE = 20
 
 export function InterventionsPage() {
   const { hasData, status, error, settings, select, reload, loadedAt, summary, version } = useRuma()
@@ -24,10 +24,9 @@ export function InterventionsPage() {
 
   return (
     <MainScreenTemplate
-      icon="work"
-      eyebrow="Operação"
+      fit
       title="Intervenções"
-      subtitle="Acompanhe as decisões registradas durante a triagem. Elas ficam no servidor e valem para toda a equipe."
+      info="Acompanhe as decisões registradas durante a triagem. Elas ficam no servidor e valem para toda a equipe."
       onRefresh={reload}
       updatedAt={loadedAt}
       status={status}
@@ -44,8 +43,8 @@ export function InterventionsPage() {
       }
     >
       <TableCard
+        fill
         title={`${total} ${total === 1 ? 'decisão registrada' : 'decisões registradas'}`}
-        icon="work"
         table={{
           rows: list.data?.data ?? [],
           rowKey: (r) => r.wellId,
@@ -57,8 +56,7 @@ export function InterventionsPage() {
           loading: list.loading,
           emptyMessage: list.error ?? 'Nenhuma decisão registrada.',
           columns: [
-            { id: 'id', header: 'Poço', cell: (r) => <strong>{r.wellId}</strong> },
-            { id: 'field', header: 'Campo', cell: (r) => r.field, muted: true },
+            { id: 'id', header: 'Poço', cell: (r) => <WellCell><b>{r.wellId}</b><small>{r.field}</small></WellCell> },
             { id: 'status', header: 'Situação', cell: (r) => <Badge status={r.status} /> },
             {
               id: 'when',

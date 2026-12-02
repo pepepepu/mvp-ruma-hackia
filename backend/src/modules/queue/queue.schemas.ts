@@ -23,6 +23,8 @@ export const queueListSchema = z.strictObject({
   status: z.enum(STATUS_FILTERS, { error: `Use um destes: ${STATUS_FILTERS.join(', ')}.` }).default('all'),
   search: z.string().trim().max(120).optional(),
   filterField: filterTextSchema.optional(),
+  sort: z.enum(['loss', 'dev'], { error: 'Use um destes: loss, dev.' }).optional(),
+  dir: z.enum(['asc', 'desc'], { error: 'Use um destes: asc, desc.' }).default('desc'),
 })
 export type QueueListQuery = z.output<typeof queueListSchema>
 

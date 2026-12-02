@@ -19,8 +19,8 @@ const Root = styled.button<{ $active: boolean }>`
   box-shadow: ${t.shadow.card};
   color: ${t.color.text};
   font-weight: 400 !important;
-  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
-  &:hover { border-color: ${t.color.primaryBorder} !important; transform: translateY(-2px); box-shadow: ${t.shadow.raised}; }
+  transition: border-color 0.15s ease;
+  &:hover { border-color: ${t.color.primaryBorder} !important; }
   ${(p) => p.$active && css`border-color: ${t.color.primary} !important; box-shadow: 0 0 0 3px color-mix(in srgb, ${t.color.primary} 18%, transparent);`}
   .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
   .name { min-width: 0; }
@@ -30,7 +30,7 @@ const Root = styled.button<{ $active: boolean }>`
   .body { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .oil b { display: block; font-size: 24px; letter-spacing: -0.04em; line-height: 1.1; }
   .oil small { color: ${t.color.muted}; font-size: 12px; }
-  .foot { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: ${t.color.muted}; padding-top: 10px; border-top: 1px solid ${t.color.borderSoft}; }
+  .foot { display: flex; justify-content: space-between; gap: 4px; font-size: 11.5px; white-space: nowrap; color: ${t.color.muted}; padding-top: 10px; border-top: 1px solid ${t.color.borderSoft}; }
   .foot b { color: ${t.color.text}; }
   .ring { display: flex; flex-direction: column; align-items: center; gap: 3px; }
   .ring small { font-size: 10.5px; color: ${t.color.muted}; }
@@ -63,7 +63,7 @@ export function FieldCard({ summary: s, active, onClick }: { summary: FieldSumma
       <div className="foot">
         <span>BSW <b>{share(s.bsw)}</b></span>
         <span>Operação <b>{share(s.uptime)}</b></span>
-        <span>Em risco <b>{s.loss ? moneyShort(s.loss) : '—'}</b></span>
+        <span>Risco <b>{s.loss ? moneyShort(s.loss) : '—'}</b></span>
       </div>
     </Root>
   )

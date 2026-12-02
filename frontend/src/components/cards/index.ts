@@ -1,5 +1,6 @@
 export { Card, CardMessage, type CardProps } from './Card'
-export { StatCard, StatGrid } from './StatCard'
+export { Kpi, KpiStrip, type KpiProps, type KpiTone } from './StatCard'
 export { ChartCard, ChartLegend, type LegendItem } from './ChartCard'
-export { DataTable, type Column, type DataTableProps } from './DataTable'
+export { DataTable, type Column, type DataTableProps, type SortState } from './DataTable'
 export { TableCard } from './TableCard'
+export { Clip, Money, Rank, WellCell } from './cells'

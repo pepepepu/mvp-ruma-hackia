@@ -4,6 +4,7 @@ import { apiUrl, request } from './client'
 import type {
   Decision,
   ImportResult,
+  MapResponse,
   NeighborsResponse,
   OperatorSummary,
   ParametersState,
@@ -24,6 +25,8 @@ export interface QueueQuery {
   status?: StatusFilter
   search?: string
   filterField?: string
+  sort?: 'loss' | 'dev'
+  dir?: 'asc' | 'desc'
   page?: number
   pageSize?: number
 }
@@ -41,7 +44,7 @@ export const getSummary = (s: Settings, signal?: AbortSignal) =>
 
 export const getQueue = (s: Settings, q: QueueQuery, signal?: AbortSignal) =>
   request<QueuePage>('/api/v1/queue', {
-    params: { ...scope(s), status: q.status === 'all' ? undefined : q.status, search: q.search, filterField: q.filterField, page: q.page, pageSize: q.pageSize },
+    params: { ...scope(s), status: q.status === 'all' ? undefined : q.status, search: q.search, filterField: q.filterField, sort: q.sort, dir: q.sort ? q.dir : undefined, page: q.page, pageSize: q.pageSize },
     signal,
   })
 
@@ -81,4 +84,15 @@ export const simulateParameters = (s: Settings, values: Partial<ParameterValues>
     method: 'POST',
     json: { operator: s.operator, field: s.field || undefined, values },
     signal,
+  })
+
+
+export const getMap = (s: Settings, signal?: AbortSignal) => request<MapResponse>('/api/v1/map', { params: scope(s), signal })
+
+export const uploadLocations = (file: File) =>
+  request<{ status: 'imported' | 'skipped'; locations: number; skipped: number }>('/api/v1/locations', {
+    method: 'POST',
+    params: { fileName: file.name },
+    body: file,
+    contentType: 'text/csv',
   })

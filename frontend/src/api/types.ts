@@ -321,3 +321,101 @@ export interface QueueImpact {
   loss: number
   investigateLoss: number
 }
+
+export type RadarLevel = 'alta' | 'média' | 'baixa'
+
+export interface RadarDriver {
+  key: string
+  label: string
+  weight: number
+}
+
+export interface RadarItem {
+  rank: number
+  wellId: string
+  operator: string
+  field: string
+  basin: string
+  state: string
+  alert: AlertState
+  petroleum: number
+  dev: number | null
+  uptime: number
+  probability: number
+  score: number
+  level: RadarLevel
+  drivers: RadarDriver[]
+}
+
+export interface RadarEvaluation {
+  trainedOn: string[]
+  testedOn: string
+  checkedWith: string
+  samples: number
+  testSamples: number
+  baseRate: number
+  auc: number | null
+  topShare: number
+  precisionTop: number
+  recallTop: number
+  heuristicPrecisionTop: number
+  lift: number
+}
+
+export interface RadarMeta {
+  operator: string
+  field: string
+  period: string | null
+  targetPeriod: string | null
+  ready: boolean
+  evaluation: RadarEvaluation | null
+}
+
+export interface RadarPage {
+  data: RadarItem[]
+  meta: RadarMeta & { counts: Record<RadarLevel, number>; page: number; pageSize: number; total: number; totalPages: number }
+}
+
+export interface RadarWell {
+  meta: RadarMeta
+  data: Omit<RadarItem, 'rank'> | null
+}
+
+export interface MapHistoryPoint {
+  period: string
+  alert: AlertState
+  loss: number
+}
+
+export interface MapWell {
+  wellId: string
+  rank: number
+  field: string
+  latitude: number
+  longitude: number
+  placement: 'exact' | 'field'
+  alert: AlertState
+  status: Status
+  loss: number
+  petroleum: number
+  probability: number | null
+  radarLevel: RadarLevel | null
+  history: MapHistoryPoint[]
+}
+
+export interface MapResponse {
+  meta: {
+    operator: string
+    field: string
+    period: string | null
+    periods: string[]
+    targetPeriod: string | null
+    total: number
+    exact: number
+    approximate: number
+    missing: number
+    hasLocations: boolean
+    center: { latitude: number; longitude: number } | null
+  }
+  data: MapWell[]
+}

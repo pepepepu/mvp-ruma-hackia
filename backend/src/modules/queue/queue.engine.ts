@@ -88,6 +88,8 @@ export interface Dataset {
   periods: string[]
 }
 
+export const ALL_OPERATORS = '\u0000*'
+
 export interface Scope {
   operator: string
   field: string
@@ -608,7 +610,7 @@ export function analyze(base: Dataset, scope: Scope, p: EngineParams): RankedWel
   const period = base.periods[q]
   if (!period) return []
   const previous = previousPeriodOf(base.periods)
-  const own = base.wells.filter(isProducer).filter((w) => w.operator === scope.operator && (!scope.field || w.fields.includes(scope.field)))
+  const own = base.wells.filter(isProducer).filter((w) => (scope.operator === ALL_OPERATORS || w.operator === scope.operator) && (!scope.field || w.fields.includes(scope.field)))
   const peerIndex = createPeerIndex(base, p)
   const typeIndex = createTypeCurveIndex(base, p)
   const queueT = monthNumber(period)

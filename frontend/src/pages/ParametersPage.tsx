@@ -1,12 +1,14 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { simulateParameters } from '../api/ruma'
 import type { ParameterDefinition, ParameterKey, ParametersState, ParameterValues, QueueImpact } from '../api/types'
 import { useApiData, useDebounced } from '../api/useApiData'
 import { Badge } from '../components/Badge'
 import { Card, CardMessage } from '../components/cards'
-import { ControlWrap, FieldRoot } from '../components/forms/Field.styles'
-import { ActionButton, LoadingState, MainScreenTemplate } from '../components/screen'
+import { ControlWrap } from '../components/forms/Field.styles'
+import { Icon, type IconName } from '../components/Icon'
+import { ActionButton, LoadingState, MainScreenTemplate, ScrollColumn, Split } from '../components/screen'
+import { gsap, prefersReducedMotion, useGSAP } from '../components/screen/motion'
 import { useToast } from '../components/toast'
 import { fmt, monthLabel, moneyShort } from '../domain/format'
 import { formatParam, UNIT_SUFFIX } from '../domain/parameters'
@@ -16,59 +18,58 @@ import { MOBILE, theme as t } from '../theme/tokens'
 
 type Edits = Partial<Record<ParameterKey, string>>
 
-const Layout = styled.div`
+/** Menu de seções, como numa tela de preferências. */
+const Nav = styled.nav`
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
-  gap: 16px;
+  align-self: start;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid ${t.color.border};
+  border-radius: ${t.radius.lg};
+  button { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none; text-align: left; font-size: 13.5px; font-weight: 600; color: ${t.color.muted}; cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+  button:hover { background: ${t.color.tint}; color: ${t.color.text}; }
+  button[aria-current='true'] { background: ${t.color.primarySoft}; color: ${t.color.primaryText}; }
+  .count { min-width: 20px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; text-align: center; background: ${t.color.primary}; color: #fff; }
+  @media (max-width: 960px) { display: flex; overflow-x: auto; button { width: auto; white-space: nowrap; } }
+`
+/** Lista de preferências: rola por dentro do card. */
+const Rows = styled.div`
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 24px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: ${t.color.border} transparent;
+  ${MOBILE} { padding-inline: 16px; }
+`
+/** Uma preferência: nome e explicação à esquerda, campo e padrão à direita. */
+const Row = styled.div<{ $changed: boolean }>`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px;
+  gap: 8px 28px;
   align-items: start;
-  @media (max-width: 1100px) { grid-template-columns: 1fr; }
-`
-const Column = styled.div`
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-`
-const Sticky = styled.div`
-  position: sticky;
-  top: 70px;
-  display: grid;
-  gap: 16px;
-  @media (max-width: 1100px) { position: static; }
-`
-const Grid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px 20px;
+  padding: 18px 0;
+  & + & { border-top: 1px solid ${t.color.borderSoft}; }
+  .name { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; color: ${t.color.text}; }
+  .name em { font-style: normal; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: ${t.color.primarySoft}; color: ${t.color.primaryText}; }
+  .desc { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: ${t.color.muted}; }
+  .control { display: grid; gap: 6px; }
+  .control .trail { font-size: 12.5px; font-weight: 600; }
+  .control input { font-variant-numeric: tabular-nums; }
+  ${(p) => p.$changed && `.control input { border-color: ${t.color.primary}; }`}
+  .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: ${t.color.subtle}; }
+  .meta button { padding: 0; border: 0; background: none; color: ${t.color.primaryText}; font: inherit; font-weight: 600; cursor: pointer; }
+  .error { font-size: 12px; font-weight: 600; color: ${t.color.danger}; }
   ${MOBILE} { grid-template-columns: 1fr; }
-  .full { grid-column: 1 / -1; }
-`
-const Subhead = styled.h3`
-  margin: 22px 0 12px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  color: ${t.color.muted};
-  &:first-child { margin-top: 0; }
-`
-const FieldBox = styled(FieldRoot)<{ $changed: boolean }>`
-  .label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .label em { font-style: normal; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: ${t.color.primarySoft}; color: ${t.color.primaryText}; }
-  .trail { font-size: 12.5px; font-weight: 600; }
-  input { font-variant-numeric: tabular-nums; }
-  ${(p) => p.$changed && `input { border-color: ${t.color.primary}; }`}
-  .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: ${t.color.muted}; }
-  .meta button { padding: 0; border: 0; background: none; color: ${t.color.primaryText}; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
-  .desc { font-size: 12.5px; line-height: 1.45; color: ${t.color.muted}; }
 `
 const Impact = styled.table`
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
-  th { text-align: right; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: ${t.color.muted}; padding: 0 0 8px; }
-  th:first-child { text-align: left; }
-  td { padding: 9px 0; border-top: 1px solid ${t.color.borderSoft}; text-align: right; font-variant-numeric: tabular-nums; }
-  td:first-child { text-align: left; }
+  font-size: 12.5px;
+  th { text-align: right; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: ${t.color.muted}; padding: 0 0 8px 10px; white-space: nowrap; }
+  th:first-child { text-align: left; padding-left: 0; }
+  td { padding: 9px 0 9px 10px; border-top: 1px solid ${t.color.borderSoft}; text-align: right; font-variant-numeric: tabular-nums; }
+  td:first-child { text-align: left; padding-left: 0; }
   .up { color: ${t.color.amber}; font-weight: 700; }
   .down { color: ${t.color.primaryText}; font-weight: 700; }
   .same { color: ${t.color.subtle}; }
@@ -90,9 +91,12 @@ const Note = styled.p`
   color: ${t.color.muted};
 `
 
-const GROUPS: { group: ParameterDefinition['group']; title: string; subtitle: string; icon: 'alert' | 'trend' }[] = [
-  { group: 'triage', title: 'Quem vai para a investigação', subtitle: 'Mudam a situação dos poços: quantos ficam em Investigar, Observar ou Pode esperar.', icon: 'alert' },
-  { group: 'value', title: 'Valor do R$ em risco', subtitle: 'Mudam só os valores em reais. A ordem da fila e as situações continuam as mesmas.', icon: 'trend' },
+type SectionId = 'triage' | 'value' | 'calculation' | 'display'
+const SECTIONS: { id: SectionId; title: string; subtitle: string; icon: IconName; match: (d: ParameterDefinition) => boolean }[] = [
+  { id: 'triage', title: 'Investigação', subtitle: 'Quem vai para Investigar, Observar ou Pode esperar.', icon: 'alert', match: (d) => d.group === 'triage' },
+  { id: 'value', title: 'Valor em R$', subtitle: 'Mudam só os valores em reais. A ordem da fila continua a mesma.', icon: 'trend', match: (d) => d.group === 'value' },
+  { id: 'calculation', title: 'Cálculo', subtitle: 'Poços parecidos, curva de declínio, operação e água. Raramente precisam mudar.', icon: 'sliders', match: (d) => d.group === 'advanced' && d.section !== 'display' },
+  { id: 'display', title: 'Destaques', subtitle: 'Cores e limites dos destaques. Não mudam a fila.', icon: 'eye', match: (d) => d.group === 'advanced' && d.section === 'display' },
 ]
 
 /** Texto digitado → valor. Aceita vírgula ou ponto como separador decimal. */
@@ -132,33 +136,34 @@ function ParamField({ def, raw, saved, error, onChange, onDefault }: {
   const changed = !error && value !== saved
   const isDefault = value === def.default
   return (
-    <FieldBox htmlFor={id} $changed={changed} className={def.type === 'text' ? 'full' : undefined}>
-      <span className="label">
-        {def.label}
-        {changed && <em>alterado</em>}
-      </span>
-      <ControlWrap $icon={false} $invalid={!!error} $trailing={def.type === 'number'}>
-        <input
-          id={id}
-          type="text"
-          inputMode={def.type === 'number' ? 'decimal' : 'text'}
-          value={raw}
-          maxLength={def.type === 'text' ? def.maxLength : 12}
-          aria-invalid={!!error || undefined}
-          onChange={(e) => onChange(e.target.value)}
-        />
-        {def.type === 'number' && <span className="trail">{UNIT_SUFFIX[def.unit]}</span>}
-      </ControlWrap>
-      {error ? <span className="error">{error}</span> : <span className="desc">{def.description}</span>}
-      <span className="meta">
-        <span>Padrão: {formatParam(def.unit, def.default)}</span>
-        {!isDefault && (
-          <button type="button" onClick={(e) => { e.preventDefault(); onDefault() }}>
-            usar padrão
-          </button>
-        )}
-      </span>
-    </FieldBox>
+    <Row $changed={changed} data-row>
+      <div>
+        <label className="name" htmlFor={id}>
+          {def.label}
+          {changed && <em>alterado</em>}
+        </label>
+        <p className="desc">{def.description}</p>
+      </div>
+      <div className="control">
+        <ControlWrap $icon={false} $invalid={!!error} $trailing={def.type === 'number'}>
+          <input
+            id={id}
+            type="text"
+            inputMode={def.type === 'number' ? 'decimal' : 'text'}
+            value={raw}
+            maxLength={def.type === 'text' ? def.maxLength : 12}
+            aria-invalid={!!error || undefined}
+            onChange={(e) => onChange(e.target.value)}
+          />
+          {def.type === 'number' && <span className="trail">{UNIT_SUFFIX[def.unit]}</span>}
+        </ControlWrap>
+        {error && <span className="error">{error}</span>}
+        <span className="meta">
+          <span>Padrão: {formatParam(def.unit, def.default)}</span>
+          {!isDefault && <button type="button" onClick={onDefault}>usar padrão</button>}
+        </span>
+      </div>
+    </Row>
   )
 }
 
@@ -174,7 +179,7 @@ function ImpactTable({ current, preview }: { current: QueueImpact; preview: Queu
   return (
     <Impact>
       <thead>
-        <tr><th>Situação</th><th>Agora</th><th>Com as alterações</th><th>Diferença</th></tr>
+        <tr><th>Situação</th><th>Agora</th><th>Depois</th><th /></tr>
       </thead>
       <tbody>
         {rows.map((s) => (
@@ -186,13 +191,13 @@ function ImpactTable({ current, preview }: { current: QueueImpact; preview: Queu
           </tr>
         ))}
         <tr>
-          <td>R$ em risco/mês</td>
+          <td>R$ em risco</td>
           <td>{moneyShort(current.loss)}</td>
           <td><b>{moneyShort(preview.loss)}</b></td>
           <td><Delta now={current.loss} next={preview.loss} money /></td>
         </tr>
         <tr>
-          <td>R$ em risco em Investigar</td>
+          <td>Em Investigar</td>
           <td>{moneyShort(current.investigateLoss)}</td>
           <td><b>{moneyShort(preview.investigateLoss)}</b></td>
           <td><Delta now={current.investigateLoss} next={preview.investigateLoss} money /></td>
@@ -206,7 +211,8 @@ function ParametersForm({ state }: { state: ParametersState }) {
   const { settings, period, saveParameters } = useRuma()
   const toast = useToast()
   const [edits, setEdits] = useState<Edits>({})
-  const [advanced, setAdvanced] = useState(false)
+  const [section, setSection] = useState<SectionId>('triage')
+  const rows = useRef<HTMLDivElement>(null)
   const [saving, setSaving] = useState(false)
   const [serverErrors, setServerErrors] = useState<Partial<Record<ParameterKey, string>>>({})
 
@@ -269,11 +275,22 @@ function ParametersForm({ state }: { state: ParametersState }) {
     />
   )
   const customizedCount = state.customized.length
+  const active = SECTIONS.find((x) => x.id === section)!
+
+  // Troca de seção: as linhas entram com um fade curto e a lista volta ao topo.
+  useGSAP(
+    () => {
+      rows.current?.scrollTo({ top: 0 })
+      if (prefersReducedMotion() || !rows.current) return
+      const items = rows.current.querySelectorAll('[data-row]')
+      if (items.length) gsap.fromTo(items, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.3, ease: 'power2.out', stagger: 0.03, overwrite: true, clearProps: 'transform' })
+    },
+    { dependencies: [section] },
+  )
 
   return (
     <MainScreenTemplate
-      icon="sliders"
-      eyebrow="Análise"
+      fit
       title="Parâmetros da fila"
       subtitle={
         customizedCount
@@ -290,39 +307,26 @@ function ParametersForm({ state }: { state: ParametersState }) {
         </>
       }
     >
-      <Layout data-reveal>
-        <Column>
-          {GROUPS.map((g) => (
-            <Card key={g.group} title={g.title} subtitle={g.subtitle} icon={g.icon} reveal={false}>
-              <Grid>{defs.filter((d) => d.group === g.group).map(field)}</Grid>
-            </Card>
-          ))}
-          <Card
-            title="Avançado"
-            subtitle="Ajustes finos do cálculo e dos destaques das telas. Raramente precisam mudar."
-            icon="sliders"
-            reveal={false}
-            actions={<ActionButton variant="ghost" icon={advanced ? 'prev' : 'next'} onClick={() => setAdvanced(!advanced)}>{advanced ? 'Esconder' : 'Mostrar'}</ActionButton>}
-          >
-            {advanced ? (
-              <>
-                <Subhead>Cálculo</Subhead>
-                <Grid>{defs.filter((d) => d.section === 'calculation').map(field)}</Grid>
-                <Subhead>Destaques nas telas</Subhead>
-                <Grid>{defs.filter((d) => d.section === 'display').map(field)}</Grid>
-              </>
-            ) : (
-              <Note>
-                {defs.filter((d) => d.group === 'advanced' && changes[d.key as keyof ParameterValues] !== undefined).length
-                  ? 'Há alterações não salvas nesta seção.'
-                  : `${defs.filter((d) => d.group === 'advanced').length} parâmetros: poços parecidos, curva de declínio, meta de operação, água e cores das telas.`}
-              </Note>
-            )}
-          </Card>
-        </Column>
+      <Split $cols="196px minmax(0, 1fr) minmax(340px, 380px)">
+        <Nav aria-label="Seções dos parâmetros" data-reveal>
+            {SECTIONS.map((x) => {
+              const n = changedKeys.filter((k) => x.match(defs.find((d) => d.key === k)!)).length
+              return (
+                <button key={x.id} type="button" aria-current={section === x.id} onClick={() => setSection(x.id)}>
+                  <Icon name={x.icon} size={17} className="" />
+                  <span>{x.title}</span>
+                  {n > 0 && <span className="count" title={`${n} não salvo(s)`}>{n}</span>}
+                </button>
+              )
+            })}
+          </Nav>
 
-        <Sticky>
-          <Card title="Impacto na fila" subtitle={settings.operator ? `${settings.operator}${settings.field ? ' · ' + settings.field : ''}${period ? ' · ' + monthLabel(period) : ''}` : undefined} icon="layers" reveal={false}>
+        <Card fill padding="none" title={active.title} subtitle={active.subtitle}>
+          <Rows ref={rows}>{defs.filter(active.match).map(field)}</Rows>
+        </Card>
+
+        <ScrollColumn>
+          <Card title="Impacto na fila" subtitle={settings.operator ? `${settings.operator}${settings.field ? ' · ' + settings.field : ''}${period ? ' · ' + monthLabel(period) : ''}` : undefined}>
             {!settings.operator ? (
               <Note>Importe dados em Dados e fontes para ver o impacto das alterações na fila.</Note>
             ) : !changedKeys.length ? (
@@ -343,7 +347,7 @@ function ParametersForm({ state }: { state: ParametersState }) {
           </Card>
 
           {changedKeys.length > 0 && (
-            <Card title="Alterações não salvas" icon="info" reveal={false}>
+            <Card title="Alterações não salvas">
               <Changes>
                 {changedKeys.map((k) => {
                   const def = defs.find((d) => d.key === k)!
@@ -358,8 +362,8 @@ function ParametersForm({ state }: { state: ParametersState }) {
               <Note style={{ marginTop: 12 }}>Ao salvar, a mudança vale na hora para toda a equipe: a fila, as perdas e os relatórios são recalculados.</Note>
             </Card>
           )}
-        </Sticky>
-      </Layout>
+        </ScrollColumn>
+      </Split>
     </MainScreenTemplate>
   )
 }
@@ -368,7 +372,7 @@ export function ParametersPage() {
   const { parameters, status, error, reload } = useRuma()
   if (!parameters)
     return (
-      <MainScreenTemplate icon="sliders" eyebrow="Análise" title="Parâmetros da fila" status={status === 'error' ? 'error' : 'loading'} error={error} onRefresh={reload}>
+      <MainScreenTemplate title="Parâmetros da fila" status={status === 'error' ? 'error' : 'loading'} error={error} onRefresh={reload}>
         <LoadingState />
       </MainScreenTemplate>
     )
