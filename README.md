@@ -32,6 +32,7 @@ Na primeira vez, o backend cria o banco em `backend/data/` e importa os CSVs (ce
 
 ## Documentação
 
+- [Radar do próximo mês e mapa do risco](backend/docs/radar-e-mapa.md): como o modelo aprende, o acerto medido e de onde vêm as coordenadas.
 - [Regras de negócio](backend/docs/regras-de-negocio.md): como os dados são carregados, como a fila é calculada e como as decisões funcionam. **Comece por aqui.**
 - [Endpoints](backend/docs/endpoints.md): cada rota da API, com exemplos reais.
 - [Modelo de dados](backend/docs/modelo-de-dados.md): tabelas do banco.

@@ -159,6 +159,12 @@ export function createQueueService(db: Database) {
   }
 
   return {
+    items(q: QueueScopeQuery): { meta: QueueMeta; data: QueueItem[] } {
+      const scope = toScope(q)
+      const decisions = decisionsRepo.map()
+      return { meta: meta(scope), data: rankedFor(scope).map((r, i) => toItem(r, i + 1, decisions)) }
+    },
+
     /** Página da fila, com filtros. A posição (rank) é sempre a da fila completa. */
     list(q: QueueListQuery): QueuePage {
       const scope = toScope(q)

@@ -5,6 +5,7 @@ import { transaction, type Database } from '../database/connection.ts'
 import { bumpDataVersion } from '../database/data-version.ts'
 import type { Logger } from '../shared/logger.ts'
 import { decodeFile, parseAnpCsv } from './anp-csv.ts'
+import { isLocationsFile } from '../modules/locations/locations.repository.ts'
 
 export type ImportStatus = 'imported' | 'skipped' | 'failed'
 
@@ -129,7 +130,7 @@ export function seedFromDirectory(db: Database, dir: string, log: Logger): Impor
     return []
   }
   const files = readdirSync(dir)
-    .filter((f) => f.toLowerCase().endsWith('.csv'))
+    .filter((f) => f.toLowerCase().endsWith('.csv') && !isLocationsFile(path.join(dir, f)))
     .sort((a, b) => a.localeCompare(b))
   if (!files.length) log.warn(`Nenhum .csv em ${dir}.`)
 

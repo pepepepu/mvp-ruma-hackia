@@ -95,6 +95,20 @@ const MIGRATIONS: Migration[] = [
       INSERT INTO app_meta (key, value) VALUES ('params_version', '1');
     `,
   },
+  {
+    version: 4,
+    name: 'localização dos poços',
+    sql: `
+      CREATE TABLE well_locations (
+        well_key  TEXT PRIMARY KEY,
+        well_name TEXT NOT NULL,
+        latitude  REAL NOT NULL,
+        longitude REAL NOT NULL,
+        source    TEXT NOT NULL
+      ) WITHOUT ROWID;
+      INSERT INTO app_meta (key, value) VALUES ('locations_sha', '');
+    `,
+  },
 ]
 
 export function runMigrations(db: DatabaseSync): number[] {

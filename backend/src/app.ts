@@ -10,6 +10,9 @@ import { parametersRoutes } from './modules/parameters/parameters.routes.ts'
 import { productionRoutes } from './modules/production/production.routes.ts'
 import { createQueueService } from './modules/queue/queue.service.ts'
 import { queueRoutes } from './modules/queue/queue.routes.ts'
+import { createMapService } from './modules/map/map.service.ts'
+import { createRadarService } from './modules/radar/radar.service.ts'
+import { radarRoutes } from './modules/radar/radar.routes.ts'
 import { logger as defaultLogger, type Logger } from './shared/logger.ts'
 import { errorHandler, notFound, requestLogger } from './shared/middlewares.ts'
 
@@ -20,7 +23,11 @@ export interface AppOptions {
 }
 
 /** Monta o app Express sem abrir porta, para poder ser usado tanto pelo servidor quanto pelos testes. */
-export function createApp({ db, corsOrigin = '*', logger = defaultLogger }: AppOptions): Express {
+export function createApp(options: AppOptions): Express {
+  return createAppWithServices(options).app
+}
+
+export function createAppWithServices({ db, corsOrigin = '*', logger = defaultLogger }: AppOptions): { app: Express; warm: () => void } {
   const app = express()
   app.disable('x-powered-by')
   app.use(cors({ origin: corsOrigin === '*' ? '*' : corsOrigin.split(',').map((s) => s.trim()) }))
@@ -33,9 +40,11 @@ export function createApp({ db, corsOrigin = '*', logger = defaultLogger }: AppO
   app.use(express.json({ limit: '16kb' }))
   app.use(healthRoutes(db))
   const queue = createQueueService(db)
-  app.use('/api/v1', productionRoutes(db), importsRoutes(db), queueRoutes(queue), decisionsRoutes(db), parametersRoutes(db, queue))
+  const radar = createRadarService(db)
+  const map = createMapService(db, queue, radar)
+  app.use('/api/v1', productionRoutes(db), importsRoutes(db), queueRoutes(queue), decisionsRoutes(db), parametersRoutes(db, queue), radarRoutes(db, radar, map))
 
   app.use(notFound)
   app.use(errorHandler(logger))
-  return app
+  return { app, warm: () => radar.warm() }
 }

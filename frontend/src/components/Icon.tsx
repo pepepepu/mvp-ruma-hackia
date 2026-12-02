@@ -43,6 +43,12 @@ import {
   SlidersHorizontalIcon,
   SquaresFourIcon,
   WarningCircleIcon,
+  MapTrifoldIcon,
+  PlayIcon,
+  PauseIcon,
+  SparkleIcon,
+  GaugeIcon,
+  CubeIcon,
   type IconWeight,
 } from '@phosphor-icons/react'
 
@@ -91,6 +97,12 @@ const icons = {
   grid: SquaresFourIcon,
   error: WarningCircleIcon,
   sliders: SlidersHorizontalIcon,
+  map: MapTrifoldIcon,
+  play: PlayIcon,
+  pause: PauseIcon,
+  radar: SparkleIcon,
+  gauge: GaugeIcon,
+  cube: CubeIcon,
 } as const
 
 export type IconName = keyof typeof icons

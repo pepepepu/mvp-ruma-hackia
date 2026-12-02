@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import styled from 'styled-components'
-import { getQueueWell } from '../api/ruma'
+import { getQueueWell, getRadarWell } from '../api/ruma'
 import { useApiData } from '../api/useApiData'
 import { bbl, fmt, money, monthShort, pct, share } from '../domain/format'
 import { EXPECTED_SOURCE_TEXT, peerCriterionText } from '../domain/peers'
@@ -51,6 +51,40 @@ const Meta = styled.div`
   margin-bottom: 16px;
   span { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; background: ${t.color.tint}; color: ${t.color.muted}; font-size: 12px; }
 `
+const RadarBox = styled.div`
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid ${t.color.border};
+  background: ${t.color.surfaceAlt};
+  font-size: 12.5px;
+  color: ${t.color.muted};
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .top b { display: inline-flex; align-items: center; gap: 6px; color: ${t.color.text}; font-size: 13px; }
+  .top b svg { color: ${t.color.amber}; }
+  .chance { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; color: ${t.color.text}; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chips span { padding: 2px 8px; border-radius: 999px; background: ${t.color.tint}; }
+`
+
+function RadarSection({ wellId, version }: { wellId: string; version: number }) {
+  const { data } = useApiData((signal) => getRadarWell(wellId, signal), [wellId, version])
+  const item = data?.data
+  if (!item || !data?.meta.targetPeriod) return null
+  return (
+    <RadarBox>
+      <div className="top">
+        <b><Icon name="radar" size={15} className="" />Radar de {monthShort(data.meta.targetPeriod)}</b>
+        <span className="chance">{share(item.probability)}</span>
+      </div>
+      <div>Chance {item.level} de entrar em Investigar no mês que vem, estimada pelo histórico de poços com sinais parecidos.</div>
+      {item.drivers.length > 0 && <div className="chips">{item.drivers.map((d) => <span key={d.key}>{d.label}</span>)}</div>}
+    </RadarBox>
+  )
+}
+
 /** Painel do poço selecionado: busca GET /api/v1/queue/wells/{id} e registra as decisões no servidor. */
 export function WellDetail() {
   const { currentId, settings, version, decide, undo } = useRuma()
@@ -111,6 +145,8 @@ export function WellDetail() {
         {r.installation && <span><Icon name="operator" size={13} className="" />{r.installation}</span>}
         {r.api !== null && r.api > 0 && <span>API {fmt(r.api, 1)}</span>}
       </Meta>
+
+      <RadarSection wellId={r.wellId} version={version} />
 
       <Section>
         <h3>Produção em {monthShort(r.period)} <small>médias diárias</small></h3>

@@ -4,6 +4,10 @@ import { apiUrl, request } from './client'
 import type {
   Decision,
   ImportResult,
+  MapResponse,
+  RadarLevel,
+  RadarPage,
+  RadarWell,
   NeighborsResponse,
   OperatorSummary,
   ParametersState,
@@ -81,4 +85,20 @@ export const simulateParameters = (s: Settings, values: Partial<ParameterValues>
     method: 'POST',
     json: { operator: s.operator, field: s.field || undefined, values },
     signal,
+  })
+
+export const getRadar = (s: Settings, q: { level?: RadarLevel; page?: number; pageSize?: number }, signal?: AbortSignal) =>
+  request<RadarPage>('/api/v1/radar', { params: { ...scope(s), level: q.level, page: q.page, pageSize: q.pageSize }, signal })
+
+export const getRadarWell = (wellId: string, signal?: AbortSignal) =>
+  request<RadarWell>(`/api/v1/radar/wells/${encodeURIComponent(wellId)}`, { signal })
+
+export const getMap = (s: Settings, signal?: AbortSignal) => request<MapResponse>('/api/v1/map', { params: scope(s), signal })
+
+export const uploadLocations = (file: File) =>
+  request<{ status: 'imported' | 'skipped'; locations: number; skipped: number }>('/api/v1/locations', {
+    method: 'POST',
+    params: { fileName: file.name },
+    body: file,
+    contentType: 'text/csv',
   })
