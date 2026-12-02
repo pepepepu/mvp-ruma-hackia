@@ -68,7 +68,7 @@ export function TrendChart({ labels, values, water, expected, curve, fitFrom = n
 
   return (
     <svg ref={ref} viewBox={`0 0 ${W} ${height}`} width="100%" role="img" aria-label={`Produção de petróleo por mês em ${unit}`} style={{ display: 'block' }}>
-      <g fontSize="10" fontFamily="Segoe UI, sans-serif" style={{ fill: v('chartText') }}>
+      <g fontSize="10" fontFamily="inherit" style={{ fill: v('chartText') }}>
         {[0, 0.5, 1].map((f) => (
           <g key={f}>
             <path d={`M${left} ${y(hi * f / 1.08)}H${W - 4}`} style={{ stroke: v('chartGrid') }} />

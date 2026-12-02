@@ -8,7 +8,7 @@ import { useApiData } from '../api/useApiData'
 import { Card, CardMessage } from '../components/cards'
 import { FileDropzone, SelectField } from '../components/forms'
 import { Icon } from '../components/Icon'
-import { ActionButton, MainScreenTemplate } from '../components/screen'
+import { ActionButton, MainScreenTemplate, ScrollColumn, Split } from '../components/screen'
 import { useToast } from '../components/toast'
 import { ANP_CDP_URL, decodeFile, parseAnpCSV, type ParsedFile } from '../domain/anp'
 import { fileSize, fmt, monthLabel, monthShort, monthTitle } from '../domain/format'
@@ -17,18 +17,6 @@ import { MOBILE, theme as t } from '../theme/tokens'
 
 type Picked = { file: File; parsed?: ParsedFile; error?: string }
 
-const Grid = styled.div`
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-  @media (max-width: 1000px) { grid-template-columns: 1fr; }
-`
-const Side = styled.div`
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-`
 const Fields = styled.div`
   display: grid;
   gap: 14px;
@@ -142,22 +130,21 @@ export function SourcesPage() {
 
   return (
     <MainScreenTemplate
-      icon="data"
-      eyebrow="Análise"
+      fit
       title="Dados e fontes"
-      subtitle="Envie a Produção por Poço da ANP ao servidor do Ruma e escolha de qual operadora é a fila."
+      info="Envie a Produção por Poço da ANP ao servidor do Ruma e escolha de qual operadora é a fila."
       onRefresh={reload}
       updatedAt={loadedAt}
       status={status}
       error={error}
       actions={<ActionButton icon="external" onClick={() => window.open(ANP_CDP_URL, '_blank', 'noopener')}>Abrir consulta da ANP</ActionButton>}
     >
-      <Grid data-reveal>
+      <Split $cols="minmax(0, 1.5fr) minmax(320px, 1fr)">
+        <ScrollColumn>
         <Card
           title="Importar exportação da ANP"
-          subtitle="Um arquivo por mês, do jeito que sai do botão “Exportar p/ csv”. Pode anexar vários de uma vez."
-          icon="upload"
-          reveal={false}
+          info="Um arquivo por mês, do jeito que sai do botão “Exportar p/ csv”. Pode anexar vários de uma vez."
+         
           footer={
             <Submit>
               <span>{picked.length ? `${picked.length} ${picked.length === 1 ? 'arquivo pronto' : 'arquivos prontos'}` : 'Meses repetidos substituem os que já estão no servidor.'}</span>
@@ -177,57 +164,14 @@ export function SourcesPage() {
             }}
           />
         </Card>
-        <Side>
-          <Card title="Sua operadora" subtitle="A fila mostra os poços dela; as outras viram poços parecidos de comparação. A escolha fica salva neste navegador." icon="operator" reveal={false}>
-            {hasData ? (
-              <Fields>
-                <SelectField
-                  label="Operadora"
-                  icon="operator"
-                  value={settings.operator}
-                  onChange={async (e) => {
-                    const operator = e.target.value
-                    await updateSettings({ operator, field: '' })
-                    toast.success('Operadora alterada', `A fila agora mostra os poços de ${operator}.`)
-                  }}
-                  options={operators.map((o) => ({ value: o.name, label: `${o.name} (${fmt(o.wells)} poços)` }))}
-                />
-                <SelectField
-                  label="Campo"
-                  icon="pin"
-                  value={settings.field}
-                  onChange={(e) => updateSettings({ field: e.target.value })}
-                  options={[{ value: '', label: `Todos os ${fields.length} campos` }, ...fields.map((f) => ({ value: f, label: f }))]}
-                  hint="Opcional: restrinja a fila a um único campo."
-                />
-              </Fields>
-            ) : (
-              <Steps>
-                <li><span>Envie pelo menos um mês para escolher a operadora.</span></li>
-              </Steps>
-            )}
-          </Card>
-          <Card title="Como baixar da ANP" icon="info" reveal={false}>
-            <Steps>
-              <li><span>Abra a <b>Consulta Produção por Poço</b> no painel de dados da ANP.</span></li>
-              <li><span>Filtre o <b>ambiente Terra</b> e o <b>período</b> desejado.</span></li>
-              <li><span>Resolva a verificação e clique em <b>Exportar p/ csv</b>.</span></li>
-              <li><span>Repita para os meses anteriores. A ANP publica com cerca de <b>2 meses de atraso</b>.</span></li>
-            </Steps>
-          </Card>
-        </Side>
-      </Grid>
-
-      <div data-reveal>
         <Card
           title="Meses no servidor"
           subtitle={
             months.length
-              ? `${months.length} ${months.length === 1 ? 'mês' : 'meses'} · dados da ANP atualizados em ${months.at(-1)?.anpUpdatedAt ?? '—'} · compartilhados com toda a equipe`
+              ? `${months.length} ${months.length === 1 ? 'mês' : 'meses'} · ANP atualizada em ${months.at(-1)?.anpUpdatedAt ?? '—'}`
               : 'Nenhum mês no servidor ainda.'
           }
-          icon="calendar"
-          reveal={false}
+          info="Os meses ficam no servidor e valem para toda a equipe."
         >
           {periods.error && !months.length ? (
             <CardMessage>{periods.error}</CardMessage>
@@ -247,7 +191,47 @@ export function SourcesPage() {
             </Months>
           )}
         </Card>
-      </div>
+        </ScrollColumn>
+        <ScrollColumn>
+          <Card title="Sua operadora" info="A fila mostra os poços dela; as outras viram poços parecidos de comparação. A escolha fica salva neste navegador.">
+            {hasData ? (
+              <Fields>
+                <SelectField
+                  label="Operadora"
+                  icon="operator"
+                  value={settings.operator}
+                  onChange={async (operator) => {
+                    await updateSettings({ operator, field: '' })
+                    toast.success('Operadora alterada', `A fila agora mostra os poços de ${operator}.`)
+                  }}
+                  options={operators.map((o) => ({ value: o.name, label: `${o.name} (${fmt(o.wells)} poços)` }))}
+                />
+                <SelectField
+                  label="Campo"
+                  icon="pin"
+                  value={settings.field}
+                  onChange={(field) => updateSettings({ field })}
+                  options={[{ value: '', label: `Todos os ${fields.length} campos` }, ...fields.map((f) => ({ value: f, label: f }))]}
+                  hint="Opcional: restrinja a fila a um único campo."
+                />
+              </Fields>
+            ) : (
+              <Steps>
+                <li><span>Envie pelo menos um mês para escolher a operadora.</span></li>
+              </Steps>
+            )}
+          </Card>
+          <Card title="Como baixar da ANP">
+            <Steps>
+              <li><span>Abra a <b>Consulta Produção por Poço</b> no painel de dados da ANP.</span></li>
+              <li><span>Filtre o <b>ambiente Terra</b> e o <b>período</b> desejado.</span></li>
+              <li><span>Resolva a verificação e clique em <b>Exportar p/ csv</b>.</span></li>
+              <li><span>Repita para os meses anteriores. A ANP publica com cerca de <b>2 meses de atraso</b>.</span></li>
+            </Steps>
+          </Card>
+        </ScrollColumn>
+      </Split>
+
     </MainScreenTemplate>
   )
 }

@@ -1,7 +1,7 @@
 import { cssVar as v } from './themes'
 
 export const theme = {
-  font: '"Segoe UI", Arial, sans-serif',
+  font: '"Plus Jakarta Sans Variable", "Segoe UI", system-ui, sans-serif',
   color: {
     bg: v('bg'),
     surface: v('surface'),
@@ -27,6 +27,12 @@ export const theme = {
     amberSoft: v('amberSoft'),
     danger: v('danger'),
     dangerSoft: v('dangerSoft'),
+    blue: v('blue'),
+    blueSoft: v('blueSoft'),
+    violet: v('violet'),
+    violetSoft: v('violetSoft'),
+    rowHover: v('rowHover'),
+    rowSelected: v('rowSelected'),
   },
   radius: { sm: '10px', md: '14px', lg: '16px', pill: '999px' },
   control: { height: '42px', padX: '18px' },

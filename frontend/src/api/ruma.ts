@@ -5,9 +5,6 @@ import type {
   Decision,
   ImportResult,
   MapResponse,
-  RadarLevel,
-  RadarPage,
-  RadarWell,
   NeighborsResponse,
   OperatorSummary,
   ParametersState,
@@ -87,11 +84,6 @@ export const simulateParameters = (s: Settings, values: Partial<ParameterValues>
     signal,
   })
 
-export const getRadar = (s: Settings, q: { level?: RadarLevel; page?: number; pageSize?: number }, signal?: AbortSignal) =>
-  request<RadarPage>('/api/v1/radar', { params: { ...scope(s), level: q.level, page: q.page, pageSize: q.pageSize }, signal })
-
-export const getRadarWell = (wellId: string, signal?: AbortSignal) =>
-  request<RadarWell>(`/api/v1/radar/wells/${encodeURIComponent(wellId)}`, { signal })
 
 export const getMap = (s: Settings, signal?: AbortSignal) => request<MapResponse>('/api/v1/map', { params: scope(s), signal })
 

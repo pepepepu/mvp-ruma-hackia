@@ -13,7 +13,7 @@ export function ReportButton() {
   return (
     <>
       <ActionButton icon="report" variant="primary" onClick={() => setOpen(true)}>Gerar relatório</ActionButton>
-      <Modal open={open} title="Relatório mensal" onClose={() => setOpen(false)}>
+      <Modal open={open} title="Relatório mensal" width={720} onClose={() => setOpen(false)}>
         <p>{settings.operator}{settings.field ? ' · ' + settings.field : ''} · {monthLabel(summary.period)} · Produção por Poço (ANP)</p>
         <p>
           {fmt(totals.wells)} poços monitorados · {bbl(totals.petroleum, 0)} bbl/dia de petróleo · {fmt(totals.byStatus.Investigar)} para investigar ·{' '}

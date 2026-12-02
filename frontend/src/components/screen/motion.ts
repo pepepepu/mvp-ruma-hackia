@@ -9,7 +9,8 @@ export const prefersReducedMotion = () =>
 export const MOTION = {
   ease: 'power2.out',
   easeInOut: 'power2.inOut',
-  enter: 0.5,
+  enter: 0.45,
+  fade: 0.25,
   stagger: 0.06,
   distance: 12,
 } as const

@@ -1,8 +1,7 @@
 import { useRef, type ReactNode } from 'react'
-import styled, { css } from 'styled-components'
-import campo from '../../assets/campo.png'
+import styled from 'styled-components'
 import { MOBILE, theme as t } from '../../theme/tokens'
-import { Icon, type IconName } from '../Icon'
+import { InfoTip } from '../InfoTip'
 import { gsap, MOTION, prefersReducedMotion, useGSAP } from './motion'
 import { RefreshButton } from './RefreshButton'
 import { ErrorState, LoadingState } from './ScreenState'
@@ -11,93 +10,62 @@ export type ScreenStatus = 'ready' | 'loading' | 'error'
 
 export interface MainScreenTemplateProps {
   title: string
+  /** Contexto curto (operadora · mês). Explicações longas vão em `info`. */
   subtitle?: ReactNode
-  eyebrow?: string
-  icon?: IconName
-  variant?: 'default' | 'hero'
+  /** Explicação da tela: aparece num tooltip ao lado do título. */
+  info?: ReactNode
   actions?: ReactNode
   onRefresh?: () => unknown | Promise<unknown>
   updatedAt?: Date | null
   status?: ScreenStatus
   error?: ReactNode
   empty?: ReactNode
+  /** Tela limitada à altura da janela (100dvh): o conteúdo rola por dentro dos cards. */
+  fit?: boolean
   children?: ReactNode
 }
 
-const Root = styled.div`
+const Root = styled.div<{ $fit: boolean }>`
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
   min-height: calc(100dvh - var(--screen-pt, 24px) - var(--screen-pb, 38px));
+  ${(p) => p.$fit && `
+    @media (min-width: 961px) {
+      height: calc(100dvh - var(--screen-pt, 24px) - var(--screen-pb, 38px));
+      min-height: 560px;
+      > [data-body] { min-height: 0; }
+    }
+  `}
   ${MOBILE} { min-height: calc(100dvh - 56px - var(--screen-pt, 13px) - 13px); }
 `
-const Header = styled.header<{ $hero: boolean }>`
-  position: relative;
-  isolation: isolate;
+const Header = styled.header`
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 16px 24px;
+  gap: 12px 24px;
   flex-wrap: wrap;
-  padding: 6px 0 4px;
-
-  ${(p) =>
-    p.$hero &&
-    css`
-      min-height: 150px;
-      padding: 26px 28px;
-      border-radius: ${t.radius.lg};
-      background: ${t.color.hero};
-      color: #fff;
-      overflow: hidden;
-      &::after {
-        content: '';
-        position: absolute;
-        inset: 0 0 0 48%;
-        z-index: -1;
-        background: url(${campo}) right center / auto 112% no-repeat;
-        opacity: 0.95;
-        ${MOBILE} { inset: 0 0 0 55%; opacity: 0.3; }
-      }
-    `}
-  ${MOBILE} { padding: ${(p) => (p.$hero ? '20px 18px' : '2px 0')}; }
+  padding: 2px 0 0;
 `
-const TitleBlock = styled.div<{ $hero: boolean }>`
+const TitleBlock = styled.div`
   min-width: 0;
-  .eyebrow {
+  h1 {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.13em;
-    text-transform: uppercase;
-    color: ${(p) => (p.$hero ? t.color.heroEyebrow : t.color.primaryText)};
-  }
-  h1 {
-    margin: 8px 0 0;
-    font-size: clamp(28px, 2.5vw, 40px);
+    gap: 6px;
+    margin: 0;
+    font-size: clamp(26px, 2.2vw, 34px);
     line-height: 1.15;
     letter-spacing: -0.045em;
-    color: ${(p) => (p.$hero ? '#fff' : t.color.primaryText)};
+    color: ${t.color.text};
   }
-  .subtitle {
-    margin: 8px 0 0;
-    font-size: 14px;
-    color: ${(p) => (p.$hero ? t.color.heroText : t.color.muted)};
-  }
+  .subtitle { margin: 6px 0 0; font-size: 14px; color: ${t.color.muted}; }
 `
-const Tools = styled.div<{ $hero: boolean }>`
+const Tools = styled.div`
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  .group { display: flex; gap: 8px; flex-wrap: wrap; }
-  .updated {
-    font-size: 12px;
-    margin-right: 4px;
-    color: ${(p) => (p.$hero ? t.color.heroText : t.color.subtle)};
-  }
   ${MOBILE} { width: 100%; }
 `
 const Body = styled.div`
@@ -109,41 +77,21 @@ const Body = styled.div`
 `
 const time = (d: Date) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 
-export function MainScreenTemplate({
-  title,
-  subtitle,
-  eyebrow,
-  icon,
-  variant = 'default',
-  actions,
-  onRefresh,
-  updatedAt,
-  status = 'ready',
-  error,
-  empty,
-  children,
-}: MainScreenTemplateProps) {
-  const root = useRef<HTMLDivElement>(null)
+export function MainScreenTemplate({ title, subtitle, info, actions, onRefresh, updatedAt, status = 'ready', error, empty, fit = false, children }: MainScreenTemplateProps) {
   const body = useRef<HTMLDivElement>(null)
-  const hero = variant === 'hero'
 
+  // Surgimento dos cards: cada card de primeiro nível (data-reveal) sobe e aparece, em sequência curta.
+  // fromTo com fim explícito: se os dados recarregarem no meio, nada fica "congelado" semitransparente.
   useGSAP(
     () => {
-      if (prefersReducedMotion()) return
-      const q = gsap.utils.selector(root)
-      const tl = gsap.timeline({ defaults: { ease: MOTION.ease, duration: MOTION.enter } })
-      if (q('[data-head]').length) tl.from(q('[data-head]'), { autoAlpha: 0, y: MOTION.distance, stagger: MOTION.stagger })
-      if (q('[data-tool]').length) tl.from(q('[data-tool]'), { autoAlpha: 0, y: 6, stagger: 0.04, duration: 0.35 }, 0.1)
-    },
-    { scope: root },
-  )
-
-  useGSAP(
-    () => {
-      if (prefersReducedMotion()) return
+      if (prefersReducedMotion() || !body.current) return
       const items = gsap.utils.selector(body)('[data-reveal]').filter((el) => !el.parentElement?.closest('[data-reveal]'))
       if (!items.length) return
-      gsap.from(items, { autoAlpha: 0, y: MOTION.distance, duration: MOTION.enter, ease: MOTION.ease, stagger: MOTION.stagger, delay: 0.12 })
+      gsap.fromTo(
+        items,
+        { autoAlpha: 0, y: MOTION.distance },
+        { autoAlpha: 1, y: 0, duration: MOTION.enter, ease: MOTION.ease, stagger: MOTION.stagger, overwrite: true, clearProps: 'transform' },
+      )
     },
     { scope: body, dependencies: [status, !!empty] },
   )
@@ -155,31 +103,20 @@ export function MainScreenTemplate({
   else if (empty) content = empty
 
   return (
-    <Root ref={root}>
-      <Header $hero={hero}>
-        <TitleBlock $hero={hero}>
-          {(eyebrow || icon) && (
-            <div className="eyebrow" data-head>
-              {icon && <Icon name={icon} size={15} weight="bold" className="" />}
-              {eyebrow}
-            </div>
-          )}
-          <h1 data-head>{title}</h1>
-          {subtitle && <p className="subtitle" data-head>{subtitle}</p>}
+    <Root $fit={fit}>
+      <Header>
+        <TitleBlock>
+          <h1>{title}{info && <InfoTip label={`Sobre: ${title}`}>{info}</InfoTip>}</h1>
+          {subtitle && <p className="subtitle">{subtitle}</p>}
         </TitleBlock>
-        {(actions || onRefresh || updatedAt) && (
-          <Tools $hero={hero}>
-            {updatedAt && <span className="updated" data-tool>Atualizado às {time(updatedAt)}</span>}
-            {actions && <div data-tool className="group">{actions}</div>}
-            {onRefresh && (
-              <span data-tool>
-                <RefreshButton onRefresh={onRefresh} />
-              </span>
-            )}
+        {(actions || onRefresh) && (
+          <Tools>
+            {actions}
+            {onRefresh && <RefreshButton onRefresh={onRefresh} label={updatedAt ? `Atualizar (última vez às ${time(updatedAt)})` : 'Atualizar'} />}
           </Tools>
         )}
       </Header>
-      <Body ref={body} aria-busy={status === 'loading'}>
+      <Body ref={body} data-body aria-busy={status === 'loading'}>
         {content}
       </Body>
     </Root>
