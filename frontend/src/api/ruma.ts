@@ -25,6 +25,8 @@ export interface QueueQuery {
   status?: StatusFilter
   search?: string
   filterField?: string
+  sort?: 'loss' | 'dev'
+  dir?: 'asc' | 'desc'
   page?: number
   pageSize?: number
 }
@@ -42,7 +44,7 @@ export const getSummary = (s: Settings, signal?: AbortSignal) =>
 
 export const getQueue = (s: Settings, q: QueueQuery, signal?: AbortSignal) =>
   request<QueuePage>('/api/v1/queue', {
-    params: { ...scope(s), status: q.status === 'all' ? undefined : q.status, search: q.search, filterField: q.filterField, page: q.page, pageSize: q.pageSize },
+    params: { ...scope(s), status: q.status === 'all' ? undefined : q.status, search: q.search, filterField: q.filterField, sort: q.sort, dir: q.sort ? q.dir : undefined, page: q.page, pageSize: q.pageSize },
     signal,
   })
 

@@ -72,6 +72,19 @@ describe('API da fila e das decisões', () => {
     assert.ok(byField.body.data.every((r: any) => r.field === field))
   })
 
+  it('GET /queue ordena por R$ em risco e vs. esperado, com valores vazios no fim', async () => {
+    const loss = await api.get(`${Q}&sort=loss&dir=asc&pageSize=50`)
+    const l = loss.body.data.map((r: any) => r.loss)
+    assert.deepEqual(l, [...l].sort((a: number, b: number) => a - b))
+    const dev = await api.get(`${Q}&sort=dev&dir=asc&pageSize=200`)
+    const d = dev.body.data.map((r: any) => r.dev)
+    const firstNull = d.indexOf(null)
+    assert.ok(firstNull === -1 || d.slice(firstNull).every((x: unknown) => x === null), 'nulos só no fim')
+    const nums = d.filter((x: unknown) => x !== null)
+    assert.deepEqual(nums, [...nums].sort((a: number, b: number) => a - b))
+    assert.equal((await api.get(`${Q}&sort=bsw`)).status, 400)
+  })
+
   it('GET /queue valida operadora obrigatória e filtros', async () => {
     assert.equal((await api.get('/api/v1/queue')).status, 400)
     assert.equal((await api.get(`${Q}&status=Talvez`)).status, 400)

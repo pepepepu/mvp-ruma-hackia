@@ -10,18 +10,35 @@ import { useParams, useRuma } from '../state/useRuma'
 import { theme as t } from '../theme/tokens'
 import { Badge } from './Badge'
 import { Icon } from './Icon'
-import { Money, TableCard, WellCell, type Column } from './cards'
+import { Money, TableCard, WellCell, type Column, type SortState } from './cards'
 import { SelectField, TextField } from './forms'
 
 const FILTERS: [StatusFilter, string][] = [['all', 'Todas as situações'], ['priority', 'Prioritários'], ...STATUSES.map((s): [StatusFilter, string] => [s, s])]
 
-/** Confiança baixa: só um ícone discreto; o motivo fica no tooltip. */
+/** Confiança baixa: pill com ícone e o motivo resumido; o texto completo fica no tooltip. */
 const LowConfidence = styled.span`
-  display: inline-grid;
-  place-items: center;
-  color: ${t.color.subtle};
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 1px 6px;
+  border-radius: 999px;
+  border: 1px solid ${t.color.border};
+  color: ${t.color.muted};
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: help;
 `
+const confidenceLabel = (r: QueueItem) => {
+  const m = r.motivo_confianca ?? ''
+  if (m.startsWith('Poço novo')) {
+    const n = m.match(/\((\d+)/)?.[1]
+    return n ? `Poço novo · ${n}m` : 'Poço novo'
+  }
+  if (m.startsWith('Curva-tipo')) return 'Curva-tipo'
+  if (m.startsWith('Ajuste')) return 'Poucos meses'
+  return 'Poucos dados'
+}
 const confidenceText = (r: QueueItem) => (r.motivo_confianca?.startsWith('Poço novo') ? 'Poço novo, confiança baixa' : `Confiança baixa: ${r.motivo_confianca ?? 'poucos dados'}`)
 /** Operação baixa ganha cor âmbar; o resto segue o estilo das outras tabelas. */
 const Uptime = styled.span<{ $low: boolean }>`
@@ -40,26 +57,35 @@ export function QueuePanel({ pageSize = 8, fill = false }: { pageSize?: number; 
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [field, setField] = useState('')
   const search = useDebounced(query.trim(), 300)
-  const [page, setPage] = usePage([settings.operator, settings.field, filter, search, field].join('|'))
+  const [sort, setSort] = useState<SortState | null>(null)
+  const [page, setPage] = usePage([settings.operator, settings.field, filter, search, field, sort?.id, sort?.dir].join('|'))
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const multi = !!summary?.previousPeriod
 
   const { data, error, loading } = useApiData(
-    (signal) => getQueue(settings, { status: filter, search, filterField: field || undefined, page, pageSize }, signal),
-    [settings.operator, settings.field, filter, search, field, page, pageSize, version],
+    (signal) => getQueue(settings, { status: filter, search, filterField: field || undefined, sort: sort?.id as 'loss' | 'dev' | undefined, dir: sort?.dir, page, pageSize }, signal),
+    [settings.operator, settings.field, filter, search, field, sort?.id, sort?.dir, page, pageSize, version],
   )
 
   // Depois de uma decisão, a página atual pode ficar vazia (ex.: filtro "Investigar"): volta para a última que existe.
   useClampPage(data?.meta, !data?.data.length, page, setPage)
 
+  // 1º clique: piores primeiro (maior R$ / maior queda); 2º: inverso; 3º: volta à ordem da fila.
+  const toggleSort = (id: string) =>
+    setSort((cur) => {
+      const first = id === 'loss' ? 'desc' : 'asc'
+      if (cur?.id !== id) return { id, dir: first }
+      return cur.dir === first ? { id, dir: first === 'desc' ? 'asc' : 'desc' } : null
+    })
+
   const columns: Column<QueueItem>[] = [
     { id: 'rank', header: '#', cell: (r) => r.rank, muted: true },
-    { id: 'id', header: 'Poço', cell: (r) => <WellCell><span className="name"><b>{r.wellId}</b>{r.confianca === 'baixa' && <LowConfidence title={`${confidenceText(r)}. O R$ em risco conta ×${params.confidenceWeight} na ordem da fila.`} aria-label={confidenceText(r)}><Icon name="info" size={14} className="" /></LowConfidence>}</span><small>{r.field}</small></WellCell> },
-    { id: 'loss', header: 'R$ em risco', align: 'right', cell: (r) => <Money $zero={!r.loss}>{r.loss ? money(r.loss) : '—'}</Money> },
+    { id: 'id', header: 'Poço', cell: (r) => <WellCell><span className="name"><b>{r.wellId}</b>{r.confianca === 'baixa' && <LowConfidence title={`${confidenceText(r)}. O R$ em risco conta ×${params.confidenceWeight} na ordem da fila.`} aria-label={confidenceText(r)}><Icon name="info" size={13} className="" />{confidenceLabel(r)}</LowConfidence>}</span><small>{r.field}</small></WellCell> },
+    { id: 'loss', header: 'R$ em risco', align: 'right', sortable: true, cell: (r) => <Money $zero={!r.loss}>{r.loss ? money(r.loss) : '—'}</Money> },
     { id: 'status', header: 'Situação', cell: (r) => <Badge status={r.status} /> },
     multi
-      ? { id: 'dev', header: 'Vs. esperado', align: 'right', cell: (r) => (r.dev === null ? '—' : <Delta $down={r.dev <= -params.observeDrop / 100}>{pct(r.dev)}</Delta>) }
+      ? { id: 'dev', header: 'Vs. esperado', align: 'right', sortable: true, cell: (r) => (r.dev === null ? '—' : <Delta $down={r.dev <= -params.observeDrop / 100}>{pct(r.dev)}</Delta>) }
       : { id: 'bsw', header: 'BSW', align: 'right', cell: (r) => share(r.bsw), muted: true },
     { id: 'up', header: 'Operação', align: 'right', cell: (r) => <Uptime $low={r.uptime < params.uptimeBarLow / 100}>{share(r.uptime)}</Uptime>, muted: true },
   ]
@@ -74,7 +100,7 @@ export function QueuePanel({ pageSize = 8, fill = false }: { pageSize?: number; 
     <TableCard
       fill={fill}
       title="Poços por prioridade"
-      info="Ordenados pelo R$ em risco por mês. Poços com confiança baixa (ícone ⓘ ao lado do nome) contam com peso menor na ordem."
+      info="Ordenados pelo R$ em risco por mês. Poços com confiança baixa (pill ao lado do nome) contam com peso menor na ordem."
      
       toolbar={
         <>
@@ -97,6 +123,7 @@ export function QueuePanel({ pageSize = 8, fill = false }: { pageSize?: number; 
         page,
         onPageChange: setPage,
         loading,
+        sort: { value: sort, onChange: toggleSort },
         emptyMessage: error ?? 'Nenhum poço corresponde à busca.',
       }}
     />

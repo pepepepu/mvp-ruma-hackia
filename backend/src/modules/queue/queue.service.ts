@@ -178,6 +178,17 @@ export function createQueueService(db: Database) {
         if (!matchesStatus(statusOf(r, decisions), decisions.has(r.id), q.status)) return
         matches.push(toItem(r, i + 1, decisions))
       })
+      if (q.sort) {
+        // Sem valor (ex.: vs. esperado de poço novo) vai sempre para o fim; empate mantém a ordem da fila.
+        const sign = q.dir === 'asc' ? 1 : -1
+        const key = q.sort
+        matches.sort((a, b) => {
+          const x = a[key]
+          const y = b[key]
+          if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1
+          return (x - y) * sign || a.rank - b.rank
+        })
+      }
       const start = (q.page - 1) * q.pageSize
       return {
         data: matches.slice(start, start + q.pageSize),

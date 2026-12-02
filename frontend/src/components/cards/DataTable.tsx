@@ -11,6 +11,13 @@ export interface Column<T> {
   cell: (row: T, index: number) => ReactNode
   align?: 'left' | 'right' | 'center'
   muted?: boolean
+  /** Coluna ordenável: o cabeçalho vira botão e chama `sort.onChange`. */
+  sortable?: boolean
+}
+
+export interface SortState {
+  id: string
+  dir: 'asc' | 'desc'
 }
 
 export interface DataTableProps<T> {
@@ -32,6 +39,8 @@ export interface DataTableProps<T> {
   onPageChange?: (page: number) => void
   /** Esmaece a tabela enquanto uma nova página carrega. */
   loading?: boolean
+  /** Ordenação atual (null = ordem original) e quem a troca ao clicar no cabeçalho. */
+  sort?: { value: SortState | null; onChange: (id: string) => void }
 }
 
 /** Área da tabela: rola por dentro quando o card tem altura limitada; o cabeçalho fica fixo. */
@@ -87,6 +96,24 @@ const Table = styled.table<{ $loading: boolean }>`
   && tbody tr.selected td:first-child { box-shadow: inset 3px 0 ${t.color.primary}; }
   && td.muted { color: ${t.color.muted}; }
 `
+const SortButton = styled.button<{ $active: boolean }>`
+  && {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: ${(p) => (p.$active ? t.color.text : 'inherit')};
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+  }
+  .caret { display: inline-grid; }
+  svg { opacity: ${(p) => (p.$active ? 1 : 0.35)}; }
+  &&:hover svg { opacity: 1; }
+`
 const Pager = styled.div`
   flex: none;
   display: flex;
@@ -114,6 +141,7 @@ export function DataTable<T>({
   page: serverPage,
   onPageChange,
   loading = false,
+  sort,
 }: DataTableProps<T>) {
   const [state, setState] = useState({ key: resetKey, page: 0 })
   const server = total !== undefined
@@ -144,7 +172,14 @@ export function DataTable<T>({
       <Scroll ref={scroll}>
         <Table $loading={loading} aria-busy={loading}>
           <thead>
-            <tr>{columns.map((c) => <th key={c.id} style={{ textAlign: c.align }}>{c.header}</th>)}</tr>
+            <tr>{columns.map((c) => <th key={c.id} style={{ textAlign: c.align }} aria-sort={sort?.value?.id === c.id ? (sort.value.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+              {c.sortable && sort ? (
+                <SortButton type="button" $active={sort.value?.id === c.id} onClick={() => sort.onChange(c.id)}>
+                  {c.header}
+                  <span className="caret" style={{ transform: sort.value?.id === c.id && sort.value.dir === 'asc' ? 'rotate(180deg)' : undefined }}><Icon name="caretDown" size={11} className="" /></span>
+                </SortButton>
+              ) : c.header}
+            </th>)}</tr>
           </thead>
           <tbody ref={body}>
             {visible.map((row, i) => {
