@@ -36,6 +36,10 @@ Em desenvolvimento, o Vite repassa toda chamada `/api` para `http://localhost:33
 | Visita marcada, visitado, descartado | `PUT` e `DELETE /api/v1/decisions/{id}`, compartilhadas pela equipe |
 | Meses, importação e remoção | `GET /api/v1/periods`, `POST /api/v1/imports`, `DELETE /api/v1/periods/{mês}` |
 | Parâmetros (limites, preço do barril, destaques das telas, textos da ajuda) | `GET`, `PUT /api/v1/parameters` e `POST /api/v1/parameters/simulate` |
+| Poços parados: lista, detalhe e áreas | `GET /api/v1/idle` (paginado), `GET /api/v1/idle/wells/{id}`, `GET /api/v1/idle/areas` |
+| Avaliar reativação, reativação proposta, descartado (poços parados) | `PUT` e `DELETE /api/v1/idle/decisions/{id}` |
+| Dossiê de reativação (poço ou área) | `POST /api/v1/idle/dossier`, em streaming (SSE) |
+| Selo "Parado" na fila | `GET /api/v1/idle/ids` |
 | Exportar CSV | `GET /api/v1/queue/export.csv` |
 | Operadora e campo escolhidos | Só neste navegador (IndexedDB) |
 

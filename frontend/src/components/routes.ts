@@ -13,6 +13,7 @@ export const VIEWS: ViewDef[] = [
   { path: '/vizinhos', title: 'Poços parecidos', icon: 'peers' },
   { path: '/intervencoes', title: 'Intervenções', icon: 'work' },
   { path: '/mapa', title: 'Mapa do risco', icon: 'map', section: 'Inteligência' },
+  { path: '/parados', title: 'Poços parados', icon: 'power' },
   { path: '/relatorios', title: 'Relatórios', icon: 'report', section: 'Análise' },
   { path: '/dados', title: 'Dados e fontes', icon: 'data' },
   { path: '/parametros', title: 'Parâmetros', icon: 'sliders' },

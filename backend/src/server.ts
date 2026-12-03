@@ -38,7 +38,7 @@ const server = app.listen(env.port, () => {
   setImmediate(() => {
     const started = performance.now()
     warm()
-    logger.info(`Radar do próximo mês pronto (${Math.round(performance.now() - started)} ms)`)
+    logger.info(`Radar do próximo mês e poços parados prontos (${Math.round(performance.now() - started)} ms)`)
   })
 })
 

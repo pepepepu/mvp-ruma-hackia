@@ -328,6 +328,48 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: 'idle',
+    question: 'O que é a tela Poços parados?',
+    keywords: ['pocos parados', 'tela pocos parados', 'reativar', 'pocos fechados', 'poco fechado', 'comprador de campos', 'caca a pocos'],
+    answer: [
+      'É a caça a poços parados com potencial. Entra o poço que já produziu no período e está há {idleMonths} ou mais sem petróleo, desde que a Tabela de Poços da ANP não o dê como arrasado, abandonado de vez, devolvido, injetor ou seco.',
+      'Para cada um, o Ruma procura vizinhos que continuam produzindo (mesmo campo ou até {idleRadiusKm}, profundidade até {idleDepthBand} diferente, qualquer operadora) e estima a vazão e a receita por ano se o poço for reativado, numa faixa pessimista, provável e otimista. A lista é ordenada pela receita provável × confiança.',
+      'Há dois modos: "Minha operadora", com os poços da operadora escolhida, e "Por campo ou bacia", com todos os poços da área, de qualquer operadora, para quem avalia a compra de um campo.',
+    ],
+    action: { kind: 'route', label: 'Abrir Poços parados', to: '/parados' },
+  },
+  {
+    id: 'idle-estimate',
+    technical: true,
+    question: 'Como o Ruma estima o potencial de reativação?',
+    keywords: ['potencial de reativacao', 'estima o potencial', 'estimativa de reativacao', 'razao de retorno', 'voltaram a produzir', 'voltou a produzir', 'pessimista', 'otimista', 'referencia ingenua', 'erro tipico'],
+    answer: [
+      'Pela razão de retorno: vazão quando o poço volta ÷ vazão antes de parar. O Ruma junta os casos reais do banco de poços que ficaram parados e voltaram, e treina um modelo (regressão pela mediana) com sinais de antes da parada e do que os vizinhos fizeram no período.',
+      'O modelo é testado com as voltas dos últimos 3 meses. Se ele errar mais que a referência ingênua (a mediana das razões), quem estima é a referência, e a tela avisa. A faixa pessimista a otimista vem dos erros reais medidos (percentis 20 e 80), então cerca de 6 em cada 10 casos ficam dentro dela.',
+      'A receita por ano é a vazão provável × 365 dias × {barrelPrice}. O custo da intervenção não entra: o Ruma não tem esse dado.',
+    ],
+  },
+  {
+    id: 'idle-registry',
+    technical: true,
+    question: 'O que é a camada "só cadastro" dos poços parados?',
+    keywords: ['so cadastro', 'sem historico', 'fechado no cadastro', 'sem producao no periodo'],
+    answer: [
+      'São poços fechados na Tabela de Poços da ANP, produtores de petróleo, que não produziram em nenhum mês do banco. Sem histórico, a estimativa é a vazão dos vizinhos (de 25% a 75%) com desconto de {idleRegistryDiscount}, e só quando há pelo menos {minPeers} vizinhos produzindo.',
+      'A confiança é sempre baixa, e essa camada fica separada: não entra no ranking principal nem na soma do potencial do dossiê, que a informa à parte.',
+    ],
+  },
+  {
+    id: 'dossier',
+    question: 'Como gero o dossiê de reativação?',
+    keywords: ['dossie', 'dossier', 'argumento de venda', 'due diligence', 'dossie do campo'],
+    answer: [
+      'Em Poços parados, escolha um poço e use "Gerar dossiê", ou use "Dossiê da área" no topo para o escopo inteiro (operadora, campo ou bacia). No modo "Minha operadora" o texto é operacional, com o que checar antes da intervenção; no modo "Por campo ou bacia" é de negócio, para negociação.',
+      'Os números vêm sempre do Ruma. Com o assistente de IA configurado, ele redige o texto a partir desses números; sem ele, sai um texto padrão com os mesmos números. Motivos da parada aparecem sempre como hipótese. O dossiê pode ser impresso ou salvo em PDF.',
+    ],
+    action: { kind: 'route', label: 'Abrir Poços parados', to: '/parados' },
+  },
+  {
     id: 'duplicate-rows',
     technical: true,
     question: 'Como o Ruma trata um poço com mais de uma linha no mesmo mês?',
@@ -351,7 +393,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: 'stopped',
     technical: true,
     question: 'Poço que some do arquivo da ANP conta como parado?',
-    keywords: ['some do arquivo', 'sumiu', 'parou de produzir', 'parou', 'zerado', 'poco parado'],
+    keywords: ['some do arquivo', 'sumiu', 'parou de produzir', 'parou', 'zerado'],
     answer: [
       'Sim. Poço com produção no mês anterior e zero (ou ausente) no mês da fila conta como "parou de produzir" e vai para Investigar, com perda = vazão esperada × meta de operação.',
       'Atenção: nos dados atuais, cerca de 36% dos poços que somem do arquivo voltam produzindo no mês seguinte, porque a ANP às vezes só não os lista. Poço com produção 0 e horas 0 está de fato parado.',

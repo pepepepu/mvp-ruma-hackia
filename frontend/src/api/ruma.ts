@@ -3,6 +3,13 @@ import type { DecisionStatus, Settings } from '../domain/types'
 import { apiUrl, request } from './client'
 import type {
   Decision,
+  IdleAreas,
+  IdleConfidence,
+  IdleDecision,
+  IdleDecisionStatus,
+  IdleDetail,
+  IdleLayer,
+  IdlePage,
   ImportResult,
   MapResponse,
   NeighborsResponse,
@@ -96,3 +103,35 @@ export const uploadLocations = (file: File) =>
     body: file,
     contentType: 'text/csv',
   })
+
+/** Escopo dos poços parados: a operadora (modo "Minha operadora") ou um campo/bacia de qualquer operadora. */
+export interface IdleScope {
+  operator?: string
+  field?: string
+  basin?: string
+}
+
+export interface IdleQuery {
+  layer: IdleLayer
+  status: 'active' | 'discarded' | 'all'
+  confidence?: IdleConfidence
+  search?: string
+  sort?: 'score' | 'revenue' | 'idle'
+  page: number
+  pageSize: number
+}
+
+export const getIdle = (scope: IdleScope, q: IdleQuery, signal?: AbortSignal) =>
+  request<IdlePage>('/api/v1/idle', { params: { ...scope, ...q, sort: q.sort === 'score' ? undefined : q.sort }, signal })
+
+export const getIdleWell = (wellId: string, signal?: AbortSignal) =>
+  request<IdleDetail>(`/api/v1/idle/wells/${encodeURIComponent(wellId)}`, { signal })
+
+export const getIdleAreas = (signal?: AbortSignal) => request<IdleAreas>('/api/v1/idle/areas', { signal })
+
+export const getIdleIds = (operator: string, signal?: AbortSignal) => request<{ data: string[] }>('/api/v1/idle/ids', { params: { operator }, signal })
+
+export const putIdleDecision = (wellId: string, status: IdleDecisionStatus, note: string) =>
+  request<IdleDecision>(`/api/v1/idle/decisions/${encodeURIComponent(wellId)}`, { method: 'PUT', json: { status, note } })
+
+export const deleteIdleDecision = (wellId: string) => request<void>(`/api/v1/idle/decisions/${encodeURIComponent(wellId)}`, { method: 'DELETE' })

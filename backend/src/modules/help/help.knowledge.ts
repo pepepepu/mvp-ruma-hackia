@@ -22,6 +22,8 @@ export function formatParam(unit: ParamUnit, value: number | string): string {
       return `${n} ${value === 1 ? 'poço' : 'poços'}`
     case 'months':
       return `${n} ${value === 1 ? 'mês' : 'meses'}`
+    case 'km':
+      return `${n} km`
     default:
       return n
   }

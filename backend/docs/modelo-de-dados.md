@@ -7,8 +7,8 @@ Para inspecionar o banco, use qualquer cliente SQLite (por exemplo, a extensão 
 ## Tabelas
 
 ```text
-source_files 1 ──── N well_production          decisions            app_meta
-(um CSV importado)      (um poço em um mês)    (uma por poço)       (chave → valor)
+source_files 1 ──── N well_production          decisions               well_registry            app_meta
+(um CSV importado)      (um poço em um mês)    (uma por poço e tipo)   (Tabela de Poços da ANP) (chave → valor)
 ```
 
 `decisions` se liga a `well_production` pelo código do poço (`well_id`), sem chave estrangeira: a decisão é do poço, não de um mês, e sobrevive à remoção de meses.
@@ -51,17 +51,36 @@ Chave primária: **(`well_id`, `period`)**. Por isso não existe registro duplic
 | `imported_at` | TEXT | Data e hora da importação (ISO 8601, UTC). |
 | `superseded_at` | TEXT ou NULL | Quando todos os meses do arquivo foram substituídos por outro. Arquivo substituído fica registrado para não voltar a valer (RN-16) e não aparece em `/api/v1/imports`. |
 
-### `decisions`: decisões da triagem
+### `decisions`: decisões da triagem e dos poços parados
 
-Uma linha por poço (chave primária `well_id`).
+Uma linha por poço e tipo (chave primária `well_id`, `kind`).
 
 | Coluna | Tipo | Descrição |
 |---|---|---|
-| `well_id` | TEXT | Código do poço, como está em `well_production`. |
-| `status` | TEXT | `Visita marcada`, `Visitado` ou `Descartado` (o banco recusa outro valor). |
+| `well_id` | TEXT | Código do poço, como está em `well_production` (ou o nome da Tabela de Poços, para poço só do cadastro). |
+| `kind` | TEXT | `queue` (fila de investigação, RN-60) ou `idle` (poços parados, RN-88). |
+| `status` | TEXT | Em `queue`: `Visita marcada`, `Visitado` ou `Descartado`. Em `idle`: `Avaliar reativação`, `Reativação proposta` ou `Descartado`. O banco recusa outra combinação. |
 | `note` | TEXT | Observação, até 500 caracteres. |
 | `period` | TEXT ou NULL | Mês da fila quando a decisão foi tomada. |
 | `decided_at` | TEXT | Data e hora (ISO 8601, UTC). |
+
+### `well_registry`: Tabela de Poços da ANP
+
+Um poço por linha (chave primária `well_key`: o nome sem traços nem zeros à esquerda, `1-ABV-1D-RN` = `1ABV 0001D RN`). Substituída inteira a cada arquivo novo. Substituiu `well_locations` na migração 5.
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `well_key`, `well_name` | TEXT | Chave de comparação e nome como veio (`POCO`). |
+| `latitude`, `longitude` | REAL ou NULL | `LATITUDE_BASE_DD`, `LONGITUDE_BASE_DD`. Sem coordenada, o poço continua no cadastro e fica fora do mapa. |
+| `situation` | TEXT | `SITUACAO`, em maiúsculas (ex.: `FECHADO`). |
+| `category`, `reclassification` | TEXT | `CATEGORIA` e `RECLASSIFICACAO` (ex.: `PRODUTOR COMERCIAL DE PETRÓLEO`). |
+| `formation` | TEXT | `GEOLOGIA_FORMACAO_FINAL` (vazio em 86% dos poços fechados). |
+| `depth_m` | REAL ou NULL | `PROFUNDIDADE_SONDADOR_M`; na falta, medida ou vertical. Zero vira NULL. |
+| `field`, `basin`, `operator`, `state` | TEXT | Campo, bacia, operadora e estado do cadastro. |
+| `onshore` | INTEGER ou NULL | 1 em terra, 0 no mar (`TERRA_MAR`). |
+| `source` | TEXT | Nome do arquivo de origem. |
+
+Um arquivo só com nome, latitude e longitude também é aceito; as outras colunas ficam vazias.
 
 ### `parameters`: parâmetros da fila alterados
 
@@ -79,6 +98,7 @@ Só os parâmetros **diferentes do padrão** (RN-71). Um parâmetro ausente usa 
 |---|---|
 | `data_version` | Número que sobe a cada importação ou remoção de mês. A API compara com o que tem em cache para saber quando reler a produção e recalcular a fila (RN-59). |
 | `params_version` | Número que sobe a cada alteração de parâmetro. Faz a API recalcular a fila sem reler a produção. |
+| `locations_sha` | Hash do último arquivo da Tabela de Poços importado. Arquivo igual não é relido; vazio força a próxima carga. |
 
 ### `schema_migrations`: controle de versão do esquema
 

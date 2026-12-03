@@ -91,11 +91,12 @@ const Note = styled.p`
   color: ${t.color.muted};
 `
 
-type SectionId = 'triage' | 'value' | 'calculation' | 'display'
+type SectionId = 'triage' | 'value' | 'calculation' | 'idle' | 'display'
 const SECTIONS: { id: SectionId; title: string; subtitle: string; icon: IconName; match: (d: ParameterDefinition) => boolean }[] = [
   { id: 'triage', title: 'Investigação', subtitle: 'Quem vai para Investigar, Observar ou Pode esperar.', icon: 'alert', match: (d) => d.group === 'triage' },
   { id: 'value', title: 'Valor em R$', subtitle: 'Mudam só os valores em reais. A ordem da fila continua a mesma.', icon: 'trend', match: (d) => d.group === 'value' },
   { id: 'calculation', title: 'Cálculo', subtitle: 'Poços parecidos, curva de declínio, operação e água. Raramente precisam mudar.', icon: 'sliders', match: (d) => d.group === 'advanced' && d.section !== 'display' },
+  { id: 'idle', title: 'Poços parados', subtitle: 'Quem conta como parado, quem é vizinho e o desconto sem histórico. Não mudam a fila.', icon: 'power', match: (d) => d.group === 'idle' },
   { id: 'display', title: 'Destaques', subtitle: 'Cores e limites dos destaques. Não mudam a fila.', icon: 'eye', match: (d) => d.group === 'advanced' && d.section === 'display' },
 ]
 
@@ -238,7 +239,10 @@ function ParametersForm({ state }: { state: ParametersState }) {
 
   const changedKeys = Object.keys(changes) as ParameterKey[]
   const invalid = Object.keys(errors).length > 0
-  const affectsQueue = changedKeys.some((k) => k !== 'barrelPriceNote' && defs.find((d) => d.key === k)?.section !== 'display')
+  const affectsQueue = changedKeys.some((k) => {
+    const def = defs.find((d) => d.key === k)
+    return k !== 'barrelPriceNote' && def?.section !== 'display' && def?.group !== 'idle'
+  })
   const debounced = useDebounced(JSON.stringify(changes), 400)
   const simulation = useApiData(
     settings.operator && affectsQueue && !invalid ? (signal) => simulateParameters(settings, JSON.parse(debounced) as Partial<ParameterValues>, signal) : null,

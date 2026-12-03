@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import styled from 'styled-components'
-import { getQueue } from '../api/ruma'
+import { getIdleIds, getQueue } from '../api/ruma'
 import type { QueueItem, StatusFilter } from '../api/types'
 import { useApiData, useClampPage, useDebounced, usePage } from '../api/useApiData'
 import { money, pct, share } from '../domain/format'
@@ -28,6 +28,22 @@ const LowConfidence = styled.span`
   font-weight: 600;
   white-space: nowrap;
   cursor: help;
+`
+/** Poço que também está em Poços parados: pill clicável que abre a outra lista. */
+const IdleTag = styled.button`
+  && {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px 1px 6px;
+    border-radius: 999px;
+    border: 1px solid ${t.color.primaryBorder};
+    background: ${t.color.primarySoft};
+    color: ${t.color.primaryText};
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
 `
 const confidenceLabel = (r: QueueItem) => {
   const m = r.motivo_confianca ?? ''
@@ -62,6 +78,8 @@ export function QueuePanel({ pageSize = 8, fill = false }: { pageSize?: number; 
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const multi = !!summary?.previousPeriod
+  const idle = useApiData((signal) => getIdleIds(settings.operator, signal), [settings.operator, version])
+  const idleIds = new Set(idle.data?.data ?? [])
 
   const { data, error, loading } = useApiData(
     (signal) => getQueue(settings, { status: filter, search, filterField: field || undefined, sort: sort?.id as 'loss' | 'dev' | undefined, dir: sort?.dir, page, pageSize }, signal),
@@ -81,7 +99,7 @@ export function QueuePanel({ pageSize = 8, fill = false }: { pageSize?: number; 
 
   const columns: Column<QueueItem>[] = [
     { id: 'rank', header: '#', cell: (r) => r.rank, muted: true },
-    { id: 'id', header: 'Poço', cell: (r) => <WellCell><span className="name"><b>{r.wellId}</b>{r.confianca === 'baixa' && <LowConfidence title={`${confidenceText(r)}. O R$ em risco conta ×${params.confidenceWeight} na ordem da fila.`} aria-label={confidenceText(r)}><Icon name="info" size={13} className="" />{confidenceLabel(r)}</LowConfidence>}</span><small>{r.field}</small></WellCell> },
+    { id: 'id', header: 'Poço', cell: (r) => <WellCell><span className="name"><b>{r.wellId}</b>{idleIds.has(r.wellId) && <IdleTag type="button" title="Também em Poços parados: ver o potencial de reativação" onClick={(e) => { e.stopPropagation(); navigate(`/parados?poco=${encodeURIComponent(r.wellId)}`) }}><Icon name="power" size={12} className="" />Parado</IdleTag>}{r.confianca === 'baixa' && <LowConfidence title={`${confidenceText(r)}. O R$ em risco conta ×${params.confidenceWeight} na ordem da fila.`} aria-label={confidenceText(r)}><Icon name="info" size={13} className="" />{confidenceLabel(r)}</LowConfidence>}</span><small>{r.field}</small></WellCell> },
     { id: 'loss', header: 'R$ em risco', align: 'right', sortable: true, cell: (r) => <Money $zero={!r.loss}>{r.loss ? money(r.loss) : '—'}</Money> },
     { id: 'status', header: 'Situação', cell: (r) => <Badge status={r.status} /> },
     multi

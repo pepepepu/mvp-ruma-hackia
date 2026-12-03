@@ -5,6 +5,12 @@ export const GlobalTheme = createGlobalStyle`
   :root { ${paletteCSS('light')} color-scheme: light; }
   :root[data-theme='dark'] { ${paletteCSS('dark')} color-scheme: dark; }
 
+  /* Impressão: sempre em papel claro, e só o modal aberto (ele fica direto no <body>). */
+  @media print {
+    :root[data-theme='dark'] { ${paletteCSS('light')} color-scheme: light; }
+    body:has(> dialog[open]) > :not(dialog[open]) { display: none !important; }
+  }
+
   ::view-transition-old(root),
   ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
   ::view-transition-new(root) {

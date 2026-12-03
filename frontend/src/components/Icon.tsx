@@ -49,6 +49,8 @@ import {
   SparkleIcon,
   GaugeIcon,
   CubeIcon,
+  PowerIcon,
+  HandshakeIcon,
   type IconWeight,
 } from '@phosphor-icons/react'
 
@@ -103,6 +105,8 @@ const icons = {
   radar: SparkleIcon,
   gauge: GaugeIcon,
   cube: CubeIcon,
+  power: PowerIcon,
+  deal: HandshakeIcon,
 } as const
 
 export type IconName = keyof typeof icons

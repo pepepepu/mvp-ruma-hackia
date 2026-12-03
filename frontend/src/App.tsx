@@ -10,6 +10,7 @@ import { SourcesPage } from './pages/SourcesPage'
 import { WellsPage } from './pages/WellsPage'
 
 const MapPage = lazy(() => import('./pages/MapPage'))
+const IdlePage = lazy(() => import('./pages/IdlePage'))
 
 export default function App() {
   return (
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="/vizinhos" element={<NeighborsPage />} />
         <Route path="/intervencoes" element={<InterventionsPage />} />
         <Route path="/mapa" element={<Suspense fallback={null}><MapPage /></Suspense>} />
+        <Route path="/parados" element={<Suspense fallback={null}><IdlePage /></Suspense>} />
         <Route path="/relatorios" element={<ReportsPage />} />
         <Route path="/dados" element={<SourcesPage />} />
         <Route path="/parametros" element={<ParametersPage />} />

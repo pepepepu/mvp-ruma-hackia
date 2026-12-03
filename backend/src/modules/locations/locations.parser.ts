@@ -7,9 +7,36 @@ export interface ParsedLocation {
   longitude: number
 }
 
+/**
+ * Uma linha da Tabela de Poços da ANP. Só nome é obrigatório: um arquivo com apenas nome, latitude e longitude
+ * (outra fonte de coordenadas) também é aceito, e os demais campos ficam vazios.
+ */
+export interface RegistryRow {
+  key: string
+  name: string
+  latitude: number | null
+  longitude: number | null
+  situation: string
+  category: string
+  reclassification: string
+  formation: string
+  /** Profundidade em metros (sondador; na falta, medida ou vertical). null sem dado ou zero. */
+  depth: number | null
+  field: string
+  basin: string
+  operator: string
+  state: string
+  /** true em terra, false no mar, null sem a coluna. */
+  onshore: boolean | null
+}
+
 export interface ParsedLocations {
+  /** Poços com coordenada válida. */
   locations: ParsedLocation[]
+  /** Todos os poços com nome válido, com ou sem coordenada. */
+  registry: RegistryRow[]
   rows: number
+  /** Linhas sem coordenada válida (continuam no cadastro, mas fora do mapa). */
   skipped: number
 }
 
@@ -85,20 +112,62 @@ export function parseLocations(content: Uint8Array | string): ParsedLocations {
   const lat = pick(headers, [/^LATITUDE[ _]BASE[ _]DD$/, /LATITUDE.*DD/, /^LATITUDE[ _]BASE/, /LATITUDE/])
   const lon = pick(headers, [/^LONGITUDE[ _]BASE[ _]DD$/, /LONGITUDE.*DD/, /^LONGITUDE[ _]BASE/, /LONGITUDE/])
   if (name < 0 || lat < 0 || lon < 0) throw new Error('Não achei as colunas do nome do poço, latitude e longitude.')
+  const col = (tests: RegExp[]) => pick(headers, tests)
+  const situation = col([/^SITUACAO$/])
+  const category = col([/^CATEGORIA$/])
+  const reclassification = col([/^RECLASSIFICACAO$/])
+  const formation = col([/^GEOLOGIA[ _]FORMACAO[ _]FINAL$/])
+  const depths = [col([/^PROFUNDIDADE[ _]SONDADOR[ _]M$/]), col([/^PROFUNDIDADE[ _]MEDIDA[ _]M$/]), col([/^PROFUNDIDADE[ _]VERTICAL[ _]M$/])].filter((i) => i >= 0)
+  const field = col([/^CAMPO$/])
+  const basin = col([/^BACIA$/])
+  const operator = col([/^OPERADOR$/])
+  const state = col([/^ESTADO$/])
+  const terraMar = col([/^TERRA[ _]MAR$/])
+  const cell = (cols: string[], i: number) => (i >= 0 ? (cols[i] ?? '').trim() : '')
 
-  const byKey = new Map<string, ParsedLocation>()
+  const byKey = new Map<string, RegistryRow>()
   let skipped = 0
   for (const line of lines.slice(1)) {
     const cols = splitLine(line, sep)
     const wellName = cols[name] ?? ''
-    const latitude = parseCoordinate(cols[lat])
-    const longitude = parseCoordinate(cols[lon])
     const key = wellKey(wellName)
-    if (!key || latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) {
+    let latitude = parseCoordinate(cols[lat])
+    let longitude = parseCoordinate(cols[lon])
+    if (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) {
+      latitude = null
+      longitude = null
       skipped++
-      continue
     }
-    byKey.set(key, { key, name: wellName.trim(), latitude, longitude })
+    if (!key) continue
+    let depth: number | null = null
+    for (const i of depths) {
+      const d = parseCoordinate(cols[i])
+      if (d !== null && d > 0) {
+        depth = d
+        break
+      }
+    }
+    const tm = cell(cols, terraMar).toUpperCase()
+    byKey.set(key, {
+      key,
+      name: wellName.trim(),
+      latitude,
+      longitude,
+      situation: cell(cols, situation).toUpperCase(),
+      category: cell(cols, category),
+      reclassification: cell(cols, reclassification).toUpperCase(),
+      formation: cell(cols, formation),
+      depth,
+      field: cell(cols, field),
+      basin: cell(cols, basin),
+      operator: cell(cols, operator),
+      state: cell(cols, state),
+      onshore: tm === 'T' ? true : tm === 'M' ? false : null,
+    })
   }
-  return { locations: [...byKey.values()], rows: lines.length - 1, skipped }
+  const registry = [...byKey.values()]
+  const locations = registry
+    .filter((r) => r.latitude !== null && r.longitude !== null)
+    .map((r) => ({ key: r.key, name: r.name, latitude: r.latitude!, longitude: r.longitude! }))
+  return { locations, registry, rows: lines.length - 1, skipped }
 }

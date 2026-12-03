@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import styled from 'styled-components'
 import { MOBILE, theme as t } from '../theme/tokens'
 import { Icon } from './Icon'
@@ -30,7 +31,8 @@ const Dialog = styled.dialog`
   @media print {
     &&& { position: static; display: block; width: 100%; height: auto; padding: 0; overflow: visible; }
     [data-backdrop], .close { display: none !important; }
-    [data-panel] { width: 100%; max-height: none; border: 0; box-shadow: none; overflow: visible; }
+    [data-panel] { width: 100%; max-height: none; border: 0; box-shadow: none; overflow: visible; opacity: 1 !important; visibility: visible !important; transform: none !important; }
+    [data-panel] > div { overflow: visible; }
   }
 `
 const Backdrop = styled.div`
@@ -121,7 +123,8 @@ export function Modal({ open, title, eyebrow, onClose, width = 520, children }: 
     return () => void tween.kill()
   }, [open])
 
-  return (
+  // No <body>, fora de #screen: a impressão esconde a tela e deixa só o modal aberto.
+  return createPortal(
     <Dialog
       ref={ref}
       aria-labelledby="modal-title"
@@ -139,6 +142,7 @@ export function Modal({ open, title, eyebrow, onClose, width = 520, children }: 
         </Head>
         <Body>{mounted && children}</Body>
       </Panel>
-    </Dialog>
+    </Dialog>,
+    document.body,
   )
 }
