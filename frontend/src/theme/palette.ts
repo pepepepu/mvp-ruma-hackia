@@ -44,11 +44,11 @@ export const palettes = {
 export type ThemeName = keyof typeof palettes
 export type ColorToken = keyof typeof palettes.light
 
-/** Acentos disponíveis. O padrão é o laranja-brasa; a troca é só a variável --accent. */
+/** Acentos disponíveis. O primeiro é o padrão do site (Petróleo); a troca é só a variável --accent. */
 export const ACCENTS = [
-  { id: 'brasa', label: 'Brasa', value: '#E4572E' },
-  { id: 'cobalto', label: 'Cobalto', value: '#3159E6' },
   { id: 'petroleo', label: 'Petróleo', value: '#0E8A7D' },
+  { id: 'cobalto', label: 'Cobalto', value: '#3159E6' },
+  { id: 'brasa', label: 'Brasa', value: '#E4572E' },
   { id: 'ambar', label: 'Âmbar', value: '#D48A0A' },
 ] as const
 
