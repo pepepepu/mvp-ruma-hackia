@@ -219,9 +219,9 @@ export function HelpChat({ chat, onClose, onAction }: HelpChatProps) {
 
   return (
     <FloatingPanel
-      icon="question"
-      title="Ajuda da Ruma"
-      subtitle="Manual de uso · assistente técnico"
+      icon="chat"
+      title="Pergunte à Ruma"
+      subtitle="Assistente com IA · manual de uso"
       onClose={onClose}
       titleId="panel-help-title"
       footer={

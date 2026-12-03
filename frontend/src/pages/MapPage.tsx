@@ -53,7 +53,8 @@ const Full = styled.div`
   background: ${t.c.sunken};
   .gl { position: absolute; inset: 0; }
   .maplibregl-ctrl-attrib { font-size: 10px; border-radius: ${t.radius.pill}; }
-  .maplibregl-ctrl-bottom-right { margin: 0 20px 22px 0; }
+  /* Acima do botão flutuante de ajuda. */
+  .maplibregl-ctrl-bottom-right { margin: 0 20px 90px 0; }
   .maplibregl-ctrl-group { border-radius: ${t.radius.inner}; box-shadow: ${t.shadow.raised}; overflow: hidden; }
   .float > section { box-shadow: ${t.shadow.float}; }
   .left, .right { position: absolute; top: calc(var(--bar-h, 96px) + 6px); z-index: 2; display: flex; flex-direction: column; gap: 12px; }

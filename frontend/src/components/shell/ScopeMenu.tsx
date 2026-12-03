@@ -26,7 +26,8 @@ const Trigger = styled.button<{ $empty: boolean }>`
   .txt { min-width: 0; line-height: 1.2; }
   .txt b { display: block; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .txt small { display: block; font-size: 11.5px; color: ${t.c.muted}; white-space: nowrap; }
-  ${MOBILE} { .txt small { display: none; } max-width: 132px; min-width: 0; height: 40px; }
+  /* Celular: ocupa o espaço livre do topo até os botões, com a seta na ponta direita. */
+  ${MOBILE} { .txt small { display: none; } flex: 1; max-width: none; min-width: 0; height: 40px; padding-right: 14px; .txt { flex: 1; } }
 `
 const Body = styled.div`
   display: grid;

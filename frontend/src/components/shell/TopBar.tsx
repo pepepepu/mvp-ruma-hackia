@@ -64,7 +64,7 @@ const Bar = styled.header<{ $scrolled: boolean; $overlay: boolean }>`
   }
 `
 
-/** Topo da aplicação: marca, navegação em pill, escopo da fila, busca, ajuda e ajustes. */
+/** Topo da aplicação: marca, navegação em pill, escopo da fila, busca e ajustes. A ajuda flutua no canto (HelpFab). */
 export function TopBar({ panel, onPanel, overlay = false }: { panel: DockPanel | null; onPanel: (p: DockPanel | null) => void; overlay?: boolean }) {
   const ref = useRef<HTMLElement>(null)
   const [scrolled, setScrolled] = useState(false)
@@ -106,7 +106,6 @@ export function TopBar({ panel, onPanel, overlay = false }: { panel: DockPanel |
           <ScopeMenu />
           <WellSearch />
           <Button className="hide-sm" data-dock-toggle variant={panel === 'method' ? 'solid' : 'outline'} icon="calculator" aria-label="Como a fila é calculada" title="Como a fila é calculada" aria-expanded={panel === 'method'} onClick={() => toggle('method')} style={{ width: 48, height: 48 }} />
-          <Button data-dock-toggle variant={panel === 'help' ? 'solid' : 'outline'} icon="question" aria-label="Ajuda: como usar a Ruma" title="Ajuda" aria-expanded={panel === 'help'} onClick={() => toggle('help')} style={{ width: 48, height: 48 }} />
           <SettingsMenu />
           <span className="avatar" title="Engenharia de produção" aria-label="Engenharia de produção">EP</span>
         </div>
