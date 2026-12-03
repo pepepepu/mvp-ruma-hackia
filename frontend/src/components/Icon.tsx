@@ -59,6 +59,8 @@ import {
   ArrowRightIcon,
   ChartLineDownIcon,
   CrosshairIcon,
+  PowerIcon,
+  HandshakeIcon,
   type IconWeight,
 } from '@phosphor-icons/react'
 
@@ -123,6 +125,8 @@ const icons = {
   palette: PaletteIcon,
   decline: ChartLineDownIcon,
   target: CrosshairIcon,
+  power: PowerIcon,
+  deal: HandshakeIcon,
 } as const
 
 export type IconName = keyof typeof icons

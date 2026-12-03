@@ -60,6 +60,8 @@ export const openApiDocument = {
     { name: 'Produção', description: 'Registros de produção por poço e mês (o dado carregado dos CSVs).' },
     { name: 'Resumos', description: 'Agregados por mês e por operadora.' },
     { name: 'Carga', description: 'Arquivos da ANP importados para o banco.' },
+    { name: 'Poços parados', description: 'Caça a poços parados com potencial: poços fechados cujos vizinhos continuam produzindo, potencial de reativação estimado, decisões e dossiê (RN-80 a RN-89).' },
+    { name: 'Ajuda', description: 'Perguntas prontas da ajuda e o assistente técnico (IA) para o que não está no manual.' },
     { name: 'Sistema', description: 'Saúde da API.' },
   ],
   paths: {
@@ -302,6 +304,51 @@ export const openApiDocument = {
         responses: { 200: { description: 'Campos em ordem alfabética.', content: { 'application/json': { example: { data: ['ARARA AZUL', 'LESTE DO URUCU'] } } } } },
       },
     },
+    '/api/v1/help/topics': {
+      get: {
+        tags: ['Ajuda'],
+        summary: 'Dataset da ajuda',
+        description: 'Perguntas prontas com resposta revisada. Os textos citam parâmetros como `{chave}`; o frontend troca pelo valor salvo. `starters` são as perguntas exibidas ao abrir o chat.',
+        responses: { 200: { description: 'Dataset.', content: { 'application/json': { example: { data: [{ id: 'loss', question: 'Como o R$ em risco é calculado?', keywords: ['perda', 'risco'], answer: ['R$ em risco = … × {lossDays} × {barrelPrice}.'] }], starters: ['import', 'anp', 'method', 'visit', 'loss'] } } } } },
+      },
+    },
+    '/api/v1/help/ask': {
+      post: {
+        tags: ['Ajuda'],
+        summary: 'Pergunta livre (dataset ou IA), em Server-Sent Events',
+        description: [
+          'Se a pergunta casa com o dataset, responde `topic`. Senão, a IA responde com base no manual e num retrato dos dados do escopo (`operator`/`field`).',
+          '',
+          'Eventos: `topic` {topicId} · `start` {source} seguido de `delta` {text}… · `refusal` {reason, message} (mensagem fixa; descarta deltas) · `unavailable` (IA não configurada) · `error` {code, message} (falha do provedor; descarta deltas) · sempre `done` no fim.',
+          '',
+          'Limite: 10 perguntas por minuto por IP (429 com `Retry-After`).',
+        ].join('\n'),
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['question'],
+                additionalProperties: false,
+                properties: {
+                  question: { type: 'string', minLength: 1, maxLength: 500 },
+                  operator: { type: 'string', maxLength: 120 },
+                  field: { type: 'string', maxLength: 120 },
+                  history: { type: 'array', maxItems: 20, description: 'Últimas trocas; só as 5 mais recentes são usadas.', items: { type: 'object', properties: { question: { type: 'string' }, answer: { type: 'string' } } } },
+                },
+              },
+              example: { question: 'Quais poços têm o maior R$ em risco?', operator: 'Petrobras', history: [] },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Stream SSE.', content: { 'text/event-stream': { example: 'event: start\ndata: {"source":"ia"}\n\nevent: delta\ndata: {"text":"O primeiro poço…"}\n\nevent: done\ndata: {}\n\n' } } },
+          400: badRequest,
+          429: errorResponse('Muitas perguntas em sequência.', { error: { code: 'RATE_LIMITED', message: 'Muitas perguntas em sequência. Aguarde um instante e tente novamente.', details: { retryAfter: 42 } } }),
+        },
+      },
+    },
     '/api/v1/parameters': {
       get: {
         tags: ['Parâmetros'],
@@ -404,6 +451,117 @@ export const openApiDocument = {
         description: 'Idempotente: reabrir um poço sem decisão também responde 204.',
         parameters: [{ name: 'wellId', in: 'path', required: true, schema: { type: 'string' }, example: '4-LUC-3-AM' }],
         responses: { 204: { description: 'Alerta reaberto.' } },
+      },
+    },
+    '/api/v1/idle': {
+      get: {
+        tags: ['Poços parados'],
+        summary: 'Poços parados com potencial de reativação, por escopo e camada',
+        description: [
+          'Informe ao menos um de `operator`, `field` ou `basin`.',
+          '',
+          '- `layer=history` (padrão): poço que produziu no banco e está há `idleMonths` meses ou mais sem petróleo (RN-80).',
+          '- `layer=registry`: poço fechado na Tabela de Poços da ANP, sem produção no banco (RN-87). Confiança sempre baixa.',
+          '',
+          'Ordem: receita provável × peso da confiança (`score`). `rank` é a posição no escopo e na camada e não muda com filtros.',
+          '`meta.evaluation` traz o acerto medido do modelo e da referência (RN-84). `meta.totals` soma os dois escopos sem os descartados.',
+        ].join('\n'),
+        parameters: [
+          ...[
+          textFilter('operator', 'Operadora (modo "Minha operadora").', 'Petrobras'),
+          textFilter('field', 'Campo (modo "Por campo ou bacia", de qualquer operadora).', 'CARMÓPOLIS'),
+          textFilter('basin', 'Bacia.', 'Recôncavo'),
+        ],
+          { name: 'layer', in: 'query', schema: { type: 'string', enum: ['history', 'registry'], default: 'history' } },
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['active', 'discarded', 'all'], default: 'active' }, description: '`active` esconde os descartados.' },
+          { name: 'confidence', in: 'query', schema: { type: 'string', enum: ['alta', 'média', 'baixa'] } },
+          { name: 'search', in: 'query', schema: { type: 'string', maxLength: 120 }, description: 'Busca no código do poço, campo e operadora.' },
+          { name: 'sort', in: 'query', schema: { type: 'string', enum: ['score', 'revenue', 'idle'], default: 'score' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 200, default: 20 } },
+        ],
+        responses: {
+          200: {
+            description: 'Página da lista.',
+            content: {
+              'application/json': {
+                example: {
+                  data: [{ rank: 1, wellId: '7-RUC-62HP-AM', layer: 'history', operator: 'Petrobras', field: 'RIO URUCU', basin: 'Solimões', state: 'Amazonas', situation: 'FECHADO', registered: true, lastPeriod: '2026-03', monthsIdle: 7, preRate: 44.92, preBsw: 0.94, low: 27.62, probable: 44.33, high: 107.73, revenueLow: 5212000, revenueYear: 8365886, revenueHigh: 20329000, confidence: 'alta', confidenceReasons: ['18 vizinhos produzindo para comparar'], peers: 18, sameFormationPeers: 0, peerMedianRate: 56.99, score: 8365886, inQueue: true, decision: null }],
+                  meta: { operator: 'Petrobras', field: '', basin: '', period: '2026-10', layer: 'history', totals: { history: { wells: 112, probable: 935.93, revenueYear: 176000000 }, registry: { wells: 763, probable: 7723.08, revenueYear: 1457000000 } }, counts: { alta: 88, média: 23, baixa: 1 }, evaluation: { samples: 352, trainSamples: 220, testSamples: 132, testedOn: ['2026-08', '2026-09', '2026-10'], modelError: 0.4823, baselineError: 0.4669, usesModel: false, baselineFactor: 0.987, bandLow: 0.6229, bandHigh: 2.43, coverage: 0.6136, ready: true, uptime: 0.889 }, page: 1, pageSize: 20, total: 112, totalPages: 6 },
+                },
+              },
+            },
+          },
+          400: badRequest,
+        },
+      },
+    },
+    '/api/v1/idle/wells/{wellId}': {
+      get: {
+        tags: ['Poços parados'],
+        summary: 'Detalhe de um poço parado',
+        description: 'Tudo da linha da lista, mais: coordenadas, profundidade, formação, razão de retorno (`factor`), origem da estimativa (`method`: model, baseline ou neighbors), sinais antes da parada (hipóteses), o que mais pesou no modelo, até 20 vizinhos e a série mensal.',
+        parameters: [{ name: 'wellId', in: 'path', required: true, schema: { type: 'string' }, example: '7-RUC-62HP-AM' }],
+        responses: { 200: { description: 'Detalhe.' }, 404: errorResponse('Não é um poço parado.', { error: { code: 'NOT_FOUND', message: 'O poço X não está entre os poços parados.' } }) },
+      },
+    },
+    '/api/v1/idle/areas': {
+      get: {
+        tags: ['Poços parados'],
+        summary: 'Campos e bacias com poços parados',
+        description: 'Para o modo "Por campo ou bacia". Ordenados pela receita provável da camada "com histórico".',
+        responses: { 200: { description: 'Campos e bacias.', content: { 'application/json': { example: { period: '2026-10', fields: [{ field: 'CARMÓPOLIS', basin: 'Sergipe', history: 88, registry: 638, revenueYear: 91786274 }], basins: [{ basin: 'Recôncavo', history: 178, registry: 1536, revenueYear: 338614849 }] } } } } },
+      },
+    },
+    '/api/v1/idle/ids': {
+      get: {
+        tags: ['Poços parados'],
+        summary: 'Códigos dos poços parados de uma operadora (selo na fila)',
+        parameters: [{ ...textFilter('operator', 'Operadora.', 'Petrobras'), required: true }],
+        responses: { 200: { description: 'Códigos.', content: { 'application/json': { example: { data: ['7-RUC-62HP-AM'] } } } } },
+      },
+    },
+    '/api/v1/idle/decisions/{wellId}': {
+      put: {
+        tags: ['Poços parados'],
+        summary: 'Registra uma decisão sobre um poço parado',
+        description: [
+          'Regras (RN-88):',
+          '- **Avaliar reativação**, **Reativação proposta** ou **Descartado** (com motivo obrigatório);',
+          '- de **Avaliar reativação** pode avançar para **Reativação proposta**; outras trocas exigem reabrir (DELETE);',
+          '- independente da decisão da fila do mesmo poço.',
+        ].join('\n'),
+        parameters: [{ name: 'wellId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['status'], properties: { status: { type: 'string', enum: ['Avaliar reativação', 'Reativação proposta', 'Descartado'] }, note: { type: 'string', maxLength: 500 } } }, example: { status: 'Descartado', note: 'Poço com dano mecânico conhecido.' } } } },
+        responses: { 200: { description: 'Decisão registrada.' }, 400: badRequest, 404: errorResponse('Poço não existe.', { error: { code: 'NOT_FOUND', message: 'Poço XYZ não encontrado.' } }), 409: errorResponse('Transição não permitida.', { error: { code: 'CONFLICT', message: 'O poço X já está como "Descartado". Reabra antes de tomar outra decisão.' } }) },
+      },
+      delete: {
+        tags: ['Poços parados'],
+        summary: 'Reabre o poço (apaga a decisão)',
+        parameters: [{ name: 'wellId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 204: { description: 'Reaberto.' } },
+      },
+    },
+    '/api/v1/idle/dossier': {
+      post: {
+        tags: ['Poços parados'],
+        summary: 'Dossiê de reativação de um poço ou de um escopo, em Server-Sent Events',
+        description: [
+          'Envie `wellId` (dossiê do poço) ou um escopo (`operator`, `field`, `basin`), não os dois. `audience`: `operator` (tom operacional) ou `buyer` (comprador de campos).',
+          '',
+          'Os números vêm sempre do backend. Com IA configurada, o LLM redige a partir deles; sem IA, sai um texto padrão com os mesmos números (RN-89).',
+          '',
+          'Eventos: `start` {source: ia | modelo, cached} · `delta` {text}… · `replace` {text, source, notice} (o provedor falhou no meio: troque tudo por este texto) · `done`.',
+          '',
+          'Limite: 10 dossiês por minuto por IP (429 com `Retry-After`).',
+        ].join('\n'),
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', additionalProperties: false, properties: { wellId: { type: 'string' }, operator: { type: 'string' }, field: { type: 'string' }, basin: { type: 'string' }, audience: { type: 'string', enum: ['operator', 'buyer'], default: 'operator' } } }, example: { field: 'CARMÓPOLIS', audience: 'buyer' } } } },
+        responses: {
+          200: { description: 'Stream SSE.', content: { 'text/event-stream': { example: 'event: start\ndata: {"source":"modelo","cached":false}\n\nevent: delta\ndata: {"text":"Potencial escondido em campo CARMÓPOLIS…"}\n\nevent: done\ndata: {}\n\n' } } },
+          400: badRequest,
+          404: errorResponse('Não é um poço parado.', { error: { code: 'NOT_FOUND', message: 'O poço X não está entre os poços parados.' } }),
+          429: errorResponse('Muitos dossiês em sequência.', { error: { code: 'RATE_LIMITED', message: 'Muitos dossiês em pouco tempo. Aguarde um minuto e tente de novo.', details: { retryAfter: 42 } } }),
+        },
       },
     },
     '/health': {

@@ -22,6 +22,8 @@ export function formatParam(unit: ParameterUnit, value: number | string): string
       return `${n} ${value === 1 ? 'poço' : 'poços'}`
     case 'months':
       return `${n} ${value === 1 ? 'mês' : 'meses'}`
+    case 'km':
+      return `${n} km`
     default:
       return n
   }
@@ -37,6 +39,7 @@ export const UNIT_SUFFIX: Record<ParameterUnit, string> = {
   wells: 'poços',
   months: 'meses',
   factor: '×',
+  km: 'km',
   text: '',
 }
 

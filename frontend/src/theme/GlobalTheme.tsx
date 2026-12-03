@@ -48,7 +48,9 @@ export const GlobalTheme = createGlobalStyle`
     *, *::before, *::after { transition-duration: 0.01ms !important; }
   }
 
+  /* Impressão: sempre em papel claro, e só o modal aberto. */
   @media print {
+    :root[data-theme='dark'] { ${paletteCSS('light')} color-scheme: light; }
     .no-print, #screen { display: none !important; }
     dialog button, [role='dialog'] button { display: none !important; }
     body { background: #fff; }

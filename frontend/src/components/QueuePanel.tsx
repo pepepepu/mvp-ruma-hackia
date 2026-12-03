@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { getQueue } from '../api/ruma'
+import styled from 'styled-components'
+import { getIdleIds, getQueue } from '../api/ruma'
 import type { QueueItem, StatusFilter } from '../api/types'
 import { useApiData, useClampPage, useDebounced, usePage } from '../api/useApiData'
 import { money, pct, share } from '../domain/format'
@@ -11,6 +12,12 @@ import { Flag, Money, Rank, StatusTag, TableCard, Tag, WellCell, type Column, ty
 
 const FILTERS: [StatusFilter, string][] = [['all', 'Todas as situações'], ['priority', 'Prioritários'], ['decided', 'Com decisão'], ...STATUSES.map((s): [StatusFilter, string] => [s, s])]
 
+/** Poço que também está em Poços parados: pill clicável que abre a outra lista. */
+const IdleLink = styled.button`
+  display: inline-flex;
+  border-radius: 9999px;
+  &:hover { filter: brightness(0.97); }
+`
 const confidenceLabel = (r: QueueItem) => {
   const m = r.motivo_confianca ?? ''
   if (m.startsWith('Poço novo')) {
@@ -36,6 +43,8 @@ export function QueuePanel({ pageSize = 12 }: { pageSize?: number }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const multi = !!summary?.previousPeriod
+  const idle = useApiData((signal) => getIdleIds(settings.operator, signal), [settings.operator, version])
+  const idleIds = new Set(idle.data?.data ?? [])
 
   const { data, error, loading } = useApiData(
     (signal) => getQueue(settings, { status: filter, search, filterField: field || undefined, sort: sort?.id as 'loss' | 'dev' | undefined, dir: sort?.dir, page, pageSize }, signal),
@@ -60,6 +69,11 @@ export function QueuePanel({ pageSize = 12 }: { pageSize?: number }) {
         <WellCell>
           <span className="name">
             <b>{r.wellId}</b>
+            {idleIds.has(r.wellId) && (
+              <IdleLink type="button" title="Também em Poços parados: ver o potencial de reativação" onClick={(e) => { e.stopPropagation(); navigate(`/parados?poco=${encodeURIComponent(r.wellId)}`) }}>
+                <Tag tone="accentSoft" icon="power">Parado</Tag>
+              </IdleLink>
+            )}
             {r.confianca === 'baixa' && <Tag tone="outline" icon="info" title={`${confidenceText(r)}. O R$ em risco conta ×${params.confidenceWeight} na ordem da fila.`}>{confidenceLabel(r)}</Tag>}
           </span>
           <small>{r.field}</small>

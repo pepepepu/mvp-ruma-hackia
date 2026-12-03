@@ -66,6 +66,18 @@ Todo erro tem o mesmo formato:
 | [`DELETE /api/v1/parameters`](#parâmetros-da-fila) | Volta todos ao padrão. | — |
 | [`POST /api/v1/parameters/simulate`](#parâmetros-da-fila) | Impacto de valores em teste, sem salvar. | Parâmetros |
 
+### Poços parados
+
+| Método e rota | Para quê | Tela |
+|---|---|---|
+| [`GET /api/v1/idle`](#poços-parados) | Poços parados de um escopo (operadora, campo ou bacia) e camada, com estimativa de reativação e acerto do modelo. | Poços parados |
+| [`GET /api/v1/idle/wells/{wellId}`](#poços-parados) | Detalhe: vizinhos, sinais da parada, série, origem da estimativa. | Poços parados |
+| [`GET /api/v1/idle/areas`](#poços-parados) | Campos e bacias com poços parados. | Modo "Por campo ou bacia" |
+| [`GET /api/v1/idle/ids`](#poços-parados) | Códigos dos parados de uma operadora. | Selo "Parado" na fila |
+| [`PUT`/`DELETE /api/v1/idle/decisions/{wellId}`](#poços-parados) | Avaliar reativação, reativação proposta, descartado; reabrir. | Poços parados |
+| [`POST /api/v1/idle/dossier`](#poços-parados) | Dossiê de reativação de um poço ou de um escopo, em SSE. | Poços parados |
+| `POST /api/v1/locations` | Envia a Tabela de Poços da ANP (coordenadas e cadastro). | Mapa do risco |
+
 ### Dados da ANP
 
 | Método e rota | Para quê |
@@ -783,6 +795,113 @@ curl -X POST --data-binary @dadosPublicosPocos/2026_10_producao_Terra.csv \
 Remove um mês inteiro (`AAAA-MM`) do banco e recalcula a fila. Responde `204`, ou `404` se o mês não existe. **Atenção (RN-19):** se a planilha do mês continuar em `dadosPublicosPocos/`, o mês volta na próxima vez que o backend subir.
 
 ---
+
+## Poços parados
+
+Regras em [regras-de-negocio.md, seção 11](regras-de-negocio.md#11-poços-parados) (RN-80 a RN-89).
+
+### `GET /api/v1/idle`
+
+| Parâmetro | Padrão | Descrição |
+|---|---|---|
+| `operator`, `field`, `basin` | — | Escopo. Informe ao menos um (senão, 400). Filtros exatos, sem diferenciar maiúsculas. |
+| `layer` | `history` | `history` (produziu no banco e parou, RN-80) ou `registry` (fechado só no cadastro, RN-87). |
+| `status` | `active` | `active` (sem os descartados), `discarded` ou `all`. |
+| `confidence` | — | `alta`, `média` ou `baixa`. |
+| `search` | — | Busca no código do poço, campo e operadora. |
+| `sort` | `score` | `score` (receita provável × confiança), `revenue` ou `idle` (meses parado). |
+| `page`, `pageSize` | 1, 20 | Máximo 200 por página. |
+
+```bash
+curl 'http://localhost:3333/api/v1/idle?operator=Petrobras&pageSize=1'
+```
+
+```json
+{
+  "data": [{
+    "rank": 2, "wellId": "7-RUC-62HP-AM", "layer": "history", "operator": "Petrobras", "field": "RIO URUCU",
+    "basin": "Solimões", "state": "Amazonas", "situation": "FECHADO", "registered": true,
+    "lastPeriod": "2026-03", "monthsIdle": 7, "preRate": 44.92, "preBsw": 0.9367,
+    "low": 27.62, "probable": 44.33, "high": 107.73,
+    "revenueLow": 5212000, "revenueYear": 8365886, "revenueHigh": 20329000,
+    "confidence": "alta", "confidenceReasons": ["18 vizinhos produzindo para comparar"],
+    "peers": 18, "sameFormationPeers": 0, "peerMedianRate": 52.46, "score": 8365886,
+    "inQueue": true, "decision": null
+  }],
+  "meta": {
+    "operator": "Petrobras", "field": "", "basin": "", "period": "2026-10", "layer": "history",
+    "totals": { "history": { "wells": 112, "probable": 935.93, "revenueYear": 176600000 }, "registry": { "wells": 763, "probable": 7723.08, "revenueYear": 1457400000 } },
+    "counts": { "alta": 88, "média": 23, "baixa": 1 },
+    "evaluation": { "samples": 352, "trainSamples": 220, "testSamples": 132, "testedOn": ["2026-08", "2026-09", "2026-10"],
+      "modelError": 0.4823, "baselineError": 0.4669, "usesModel": false, "baselineFactor": 0.987,
+      "bandLow": 0.6229, "bandHigh": 2.43, "coverage": 0.6136, "ready": true, "uptime": 0.889 },
+    "page": 1, "pageSize": 1, "total": 112, "totalPages": 112
+  }
+}
+```
+
+- Vazões em bbl/dia (antes de parar: por dia produzido). Receitas em R$ por ano, a `barrelPrice`.
+- `rank` é a posição no escopo e na camada, e não muda com filtros. `meta.totals` não conta os descartados.
+- `evaluation`: erro típico (mediana do erro, em fração) do modelo e da referência no teste; `usesModel` diz quem estima (RN-84). `coverage` é a fração das voltas do teste dentro da faixa. `uptime` é a fração do tempo operando (média dos poços produzindo no mês de referência) usada na receita por ano.
+
+### `GET /api/v1/idle/wells/{wellId}`
+
+Tudo da linha, mais `latitude`, `longitude`, `depth`, `formation`, `category`, `reclassification`, `factor` (razão de retorno estimada), `method` (`model`, `baseline` ou `neighbors`), `signals` (hipóteses sobre a parada, RN-86), `drivers` (o que mais pesou no modelo, quando é ele que estima), `neighbors` (até 20, com distância, vazão e se é da mesma formação) e `series` (mês a mês). Neste detalhe, `rank` é a posição entre todos os poços da camada, de todas as operadoras. 404 se o poço não é um poço parado.
+
+### `GET /api/v1/idle/areas` e `GET /api/v1/idle/ids?operator=`
+
+`areas`: `{ period, fields: [{ field, basin, history, registry, revenueYear }], basins: [...] }`, pela receita provável. `ids`: `{ data: ["7-RUC-62HP-AM", …] }`, os parados "com histórico" da operadora.
+
+### `PUT /api/v1/idle/decisions/{wellId}` e `DELETE`
+
+Corpo `{ "status": "Avaliar reativação" | "Reativação proposta" | "Descartado", "note": "…" }`. `Descartado` exige `note` (400). De `Avaliar reativação` pode ir para `Reativação proposta`; outra troca responde 409 e pede reabrir (`DELETE`, idempotente, 204). Independente da decisão da fila (RN-88).
+
+### `POST /api/v1/idle/dossier`
+
+Corpo: `wellId` **ou** escopo (`operator`, `field`, `basin`), e `audience` (`operator`, padrão, ou `buyer`). Responde em Server-Sent Events:
+
+```text
+event: start    data: {"source":"ia","cached":false}      (ou "modelo": texto padrão, sem IA)
+event: delta    data: {"text":"O poço 7-RUC-62HP-AM…"}   (vários)
+event: replace  data: {"text":"…","source":"modelo","notice":"…"}   (o provedor falhou no meio: troque tudo)
+event: done     data: {}
+```
+
+Limite de 10 dossiês por minuto por IP (429 com `Retry-After`). O texto fica em cache pelo hash dos fatos (RN-89).
+
+## Ajuda: `GET /api/v1/help/topics` e `POST /api/v1/help/ask`
+
+O chat "Ajuda do Ruma" responde de duas formas:
+
+1. **Dataset** (`src/modules/help/help.dataset.ts`): perguntas prontas com resposta revisada, de uso da tela e técnicas. `GET /api/v1/help/topics` devolve todas, mais as perguntas iniciais (`starters`). O frontend responde localmente o que casa com o matcher (`help.matcher.ts`, cópia idêntica em `frontend/src/domain/help.ts`).
+2. **Assistente (IA)**: o que não casa vai para `POST /api/v1/help/ask`, que responde em **Server-Sent Events**.
+
+```http
+POST /api/v1/help/ask
+{ "question": "Quais poços têm o maior R$ em risco?", "operator": "Petrobras", "field": "RIACHO OURICURI", "history": [{ "question": "…", "answer": "…" }] }
+```
+
+| Evento | Dados | Significado |
+|---|---|---|
+| `topic` | `{ topicId }` | a pergunta tem resposta pronta |
+| `start` | `{ source: "ia" }` | a IA aceitou a pergunta; o texto vem em `delta` |
+| `delta` | `{ text }` | pedaço da resposta |
+| `refusal` | `{ reason, message }` | `fora_de_contexto`, `sem_dados` ou `sem_operadora`: mensagem fixa (descarta os `delta`) |
+| `unavailable` | `{}` | IA não configurada: o frontend mostra sugestões do manual |
+| `error` | `{ code, message }` | falha do provedor (`PROVIDER_ERROR`, `PROVIDER_RATE_LIMITED`, `TIMEOUT`); descarta os `delta` |
+| `done` | `{}` | sempre o último |
+
+**O que a IA recebe.** Regras, o dataset inteiro como base de conceitos (com os parâmetros atuais) e um retrato dos dados de até ~8 mil tokens: parâmetros, mês da fila, resumo e os 10 primeiros poços da fila do escopo e, se a pergunta citar um código de poço da fila, os últimos 12 meses dele. Sem `operator`, só os parâmetros. Observações das decisões não entram (texto livre de usuários).
+
+**Garantias.**
+- A primeira linha da resposta do modelo tem de ser `STATUS: respondida|fora_de_contexto|sem_dados`. O backend segura o stream até lê-la; qualquer coisa diferente de `respondida` (ou linha ausente) vira mensagem fixa (`help.messages.ts`). Se a resposta repetir o marcador interno do prompt ou as marcações `<dados>`, é interrompida e trocada pela recusa.
+- Pergunta com no máximo 500 caracteres; pergunta, histórico e dados passam por limpeza de caracteres de controle e de `< > { }`. O histórico (últimas 5 trocas) vai citado dentro da mensagem do usuário, nunca como fala do modelo.
+- 10 perguntas por minuto por IP (`429` + `Retry-After`).
+- Log só com metadados (origem, resultado, provedor, duração). O texto da pergunta só com `HELP_LOG_QUESTIONS=true`.
+
+**Provedor.** `src/llm/`: a interface `LlmProvider` e os adaptadores `gemini` (API nativa, `streamGenerateContent` com SSE) e `openai-compatible`. Configuração em `.env` (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_TIMEOUT_MS`). Sem chave, a API sobe e a ajuda responde só com o dataset. Para outro provedor, crie um adaptador que implemente `stream()` e registre em `llm.factory.ts`.
+
+**Testes.** `tests/help.ts` (matcher, trava de STATUS, contexto, serviço, injeção com um modelo falso que obedece a tudo, adaptadores e rotas). `tests/help-eval.ts` roda contra o provedor real só com `HELP_EVAL=1`.
 
 ## `GET /health`
 

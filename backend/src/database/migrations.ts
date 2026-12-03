@@ -109,6 +109,54 @@ const MIGRATIONS: Migration[] = [
       INSERT INTO app_meta (key, value) VALUES ('locations_sha', '');
     `,
   },
+  {
+    version: 5,
+    name: 'cadastro dos poços (Tabela de Poços da ANP) e decisões dos poços parados',
+    sql: `
+      -- Cadastro completo da Tabela de Poços da ANP. Substitui well_locations: as coordenadas passam a vir daqui.
+      CREATE TABLE well_registry (
+        well_key         TEXT PRIMARY KEY,
+        well_name        TEXT NOT NULL,
+        latitude         REAL,
+        longitude        REAL,
+        situation        TEXT NOT NULL DEFAULT '',
+        category         TEXT NOT NULL DEFAULT '',
+        reclassification TEXT NOT NULL DEFAULT '',
+        formation        TEXT NOT NULL DEFAULT '',
+        depth_m          REAL,
+        field            TEXT NOT NULL DEFAULT '',
+        basin            TEXT NOT NULL DEFAULT '',
+        operator         TEXT NOT NULL DEFAULT '',
+        state            TEXT NOT NULL DEFAULT '',
+        onshore          INTEGER,
+        source           TEXT NOT NULL
+      ) WITHOUT ROWID;
+      INSERT INTO well_registry (well_key, well_name, latitude, longitude, source)
+        SELECT well_key, well_name, latitude, longitude, source FROM well_locations;
+      DROP TABLE well_locations;
+      -- Força a próxima carga a reler a tabela, agora com todas as colunas.
+      UPDATE app_meta SET value = '' WHERE key = 'locations_sha';
+
+      -- Decisões ganham o tipo: 'queue' (fila de investigação) ou 'idle' (poços parados).
+      -- Um poço pode ter uma decisão de cada tipo ao mesmo tempo.
+      CREATE TABLE decisions_v5 (
+        well_id    TEXT NOT NULL,
+        kind       TEXT NOT NULL DEFAULT 'queue' CHECK (kind IN ('queue', 'idle')),
+        status     TEXT NOT NULL CHECK (
+          (kind = 'queue' AND status IN ('Visita marcada', 'Visitado', 'Descartado')) OR
+          (kind = 'idle'  AND status IN ('Avaliar reativação', 'Reativação proposta', 'Descartado'))
+        ),
+        note       TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 500),
+        period     TEXT,
+        decided_at TEXT NOT NULL,
+        PRIMARY KEY (well_id, kind)
+      );
+      INSERT INTO decisions_v5 (well_id, kind, status, note, period, decided_at)
+        SELECT well_id, 'queue', status, note, period, decided_at FROM decisions;
+      DROP TABLE decisions;
+      ALTER TABLE decisions_v5 RENAME TO decisions;
+    `,
+  },
 ]
 
 export function runMigrations(db: DatabaseSync): number[] {

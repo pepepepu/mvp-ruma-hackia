@@ -18,12 +18,13 @@ const Dock = styled.div.attrs({ className: 'no-print' })`
   pointer-events: none;
   ${MOBILE} { inset: auto 0 0 0; top: auto; right: 0; }
 `
-const Panel = styled.div`
+const Panel = styled.div<{ $wide: boolean }>`
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  width: min(420px, calc(100vw - 48px));
-  max-height: min(680px, calc(100dvh - 116px));
+  width: min(${(p) => (p.$wide ? 520 : 420)}px, calc(100vw - 48px));
+  max-height: ${(p) => (p.$wide ? 'min(calc(100dvh - 116px), max(640px, 72dvh))' : 'min(680px, calc(100dvh - 116px))')};
+  min-height: ${(p) => (p.$wide ? 'min(560px, calc(100dvh - 116px))' : 'auto')};
   border-radius: ${t.radius.card};
   background: ${t.c.surface};
   box-shadow: ${t.shadow.raised}, inset 0 0 0 1px ${t.c.lineSoft};
@@ -33,6 +34,7 @@ const Panel = styled.div`
     position: relative;
     width: 100%;
     max-height: 86dvh;
+    min-height: auto;
     border-radius: 24px 24px 0 0;
     transform-origin: bottom center;
     padding-bottom: env(safe-area-inset-bottom);
@@ -108,7 +110,7 @@ export function FloatingDock({ shown, onChange, chat }: { shown: DockPanel | nul
   return (
     <Dock ref={dockRef}>
       <Backdrop data-backdrop onClick={close} />
-      <Panel data-panel role="dialog" aria-labelledby={`panel-${shown}-title`}>
+      <Panel data-panel $wide={shown === 'help'} role="dialog" aria-labelledby={`panel-${shown}-title`}>
         {shown === 'method' ? <MethodologyPanel onClose={close} /> : <HelpChat chat={chat} onClose={close} onAction={onAction} />}
       </Panel>
     </Dock>

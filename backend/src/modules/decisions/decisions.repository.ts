@@ -10,10 +10,14 @@ const toDecision = (r: Record<string, unknown>): Decision => ({
   decidedAt: String(r.decided_at),
 })
 
+/**
+ * Decisões da fila de investigação (kind = 'queue'). As decisões dos poços parados (kind = 'idle') ficam na
+ * mesma tabela e são lidas por modules/idle/idle.decisions.ts.
+ */
 export function createDecisionsRepository(db: Database) {
   return {
     list(): Decision[] {
-      return db.prepare('SELECT * FROM decisions ORDER BY decided_at DESC').all().map(toDecision)
+      return db.prepare("SELECT * FROM decisions WHERE kind = 'queue' ORDER BY decided_at DESC").all().map(toDecision)
     },
 
     /** Mapa poço → decisão, usado para sobrepor a situação na fila. */
@@ -22,21 +26,21 @@ export function createDecisionsRepository(db: Database) {
     },
 
     find(wellId: string): Decision | null {
-      const row = db.prepare('SELECT * FROM decisions WHERE well_id = ?').get(wellId)
+      const row = db.prepare("SELECT * FROM decisions WHERE well_id = ? AND kind = 'queue'").get(wellId)
       return row ? toDecision(row) : null
     },
 
     save(d: Decision): Decision {
       db.prepare(
-        `INSERT INTO decisions (well_id, status, note, period, decided_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (well_id) DO UPDATE SET status = excluded.status, note = excluded.note,
+        `INSERT INTO decisions (well_id, kind, status, note, period, decided_at) VALUES (?, 'queue', ?, ?, ?, ?)
+         ON CONFLICT (well_id, kind) DO UPDATE SET status = excluded.status, note = excluded.note,
            period = excluded.period, decided_at = excluded.decided_at`,
       ).run(d.wellId, d.status, d.note, d.period, d.decidedAt)
       return d
     },
 
     remove(wellId: string): boolean {
-      return Number(db.prepare('DELETE FROM decisions WHERE well_id = ?').run(wellId).changes) > 0
+      return Number(db.prepare("DELETE FROM decisions WHERE well_id = ? AND kind = 'queue'").run(wellId).changes) > 0
     },
 
     /** Código do poço como está no banco (a busca não diferencia maiúsculas); null se o poço não existe. */
