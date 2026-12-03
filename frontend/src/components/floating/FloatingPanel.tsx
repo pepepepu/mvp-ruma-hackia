@@ -14,6 +14,7 @@ export interface FloatingPanelProps {
 }
 
 const Head = styled.header`
+  flex: none;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -48,6 +49,7 @@ const Body = styled.div`
   overscroll-behavior: contain;
 `
 const Foot = styled.footer`
+  flex: none;
   padding: 12px 14px 14px;
   border-top: 1px solid ${t.color.borderSoft};
   background: ${t.color.surface};

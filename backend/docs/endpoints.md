@@ -784,6 +784,40 @@ Remove um mês inteiro (`AAAA-MM`) do banco e recalcula a fila. Responde `204`, 
 
 ---
 
+## Ajuda: `GET /api/v1/help/topics` e `POST /api/v1/help/ask`
+
+O chat "Ajuda do Ruma" responde de duas formas:
+
+1. **Dataset** (`src/modules/help/help.dataset.ts`): perguntas prontas com resposta revisada, de uso da tela e técnicas. `GET /api/v1/help/topics` devolve todas, mais as perguntas iniciais (`starters`). O frontend responde localmente o que casa com o matcher (`help.matcher.ts`, cópia idêntica em `frontend/src/domain/help.ts`).
+2. **Assistente (IA)**: o que não casa vai para `POST /api/v1/help/ask`, que responde em **Server-Sent Events**.
+
+```http
+POST /api/v1/help/ask
+{ "question": "Quais poços têm o maior R$ em risco?", "operator": "Petrobras", "field": "RIACHO OURICURI", "history": [{ "question": "…", "answer": "…" }] }
+```
+
+| Evento | Dados | Significado |
+|---|---|---|
+| `topic` | `{ topicId }` | a pergunta tem resposta pronta |
+| `start` | `{ source: "ia" }` | a IA aceitou a pergunta; o texto vem em `delta` |
+| `delta` | `{ text }` | pedaço da resposta |
+| `refusal` | `{ reason, message }` | `fora_de_contexto`, `sem_dados` ou `sem_operadora`: mensagem fixa (descarta os `delta`) |
+| `unavailable` | `{}` | IA não configurada: o frontend mostra sugestões do manual |
+| `error` | `{ code, message }` | falha do provedor (`PROVIDER_ERROR`, `PROVIDER_RATE_LIMITED`, `TIMEOUT`); descarta os `delta` |
+| `done` | `{}` | sempre o último |
+
+**O que a IA recebe.** Regras, o dataset inteiro como base de conceitos (com os parâmetros atuais) e um retrato dos dados de até ~8 mil tokens: parâmetros, mês da fila, resumo e os 10 primeiros poços da fila do escopo e, se a pergunta citar um código de poço da fila, os últimos 12 meses dele. Sem `operator`, só os parâmetros. Observações das decisões não entram (texto livre de usuários).
+
+**Garantias.**
+- A primeira linha da resposta do modelo tem de ser `STATUS: respondida|fora_de_contexto|sem_dados`. O backend segura o stream até lê-la; qualquer coisa diferente de `respondida` (ou linha ausente) vira mensagem fixa (`help.messages.ts`). Se a resposta repetir o marcador interno do prompt ou as marcações `<dados>`, é interrompida e trocada pela recusa.
+- Pergunta com no máximo 500 caracteres; pergunta, histórico e dados passam por limpeza de caracteres de controle e de `< > { }`. O histórico (últimas 5 trocas) vai citado dentro da mensagem do usuário, nunca como fala do modelo.
+- 10 perguntas por minuto por IP (`429` + `Retry-After`).
+- Log só com metadados (origem, resultado, provedor, duração). O texto da pergunta só com `HELP_LOG_QUESTIONS=true`.
+
+**Provedor.** `src/llm/`: a interface `LlmProvider` e os adaptadores `gemini` (API nativa, `streamGenerateContent` com SSE) e `openai-compatible`. Configuração em `.env` (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_TIMEOUT_MS`). Sem chave, a API sobe e a ajuda responde só com o dataset. Para outro provedor, crie um adaptador que implemente `stream()` e registre em `llm.factory.ts`.
+
+**Testes.** `tests/help.ts` (matcher, trava de STATUS, contexto, serviço, injeção com um modelo falso que obedece a tudo, adaptadores e rotas). `tests/help-eval.ts` roda contra o provedor real só com `HELP_EVAL=1`.
+
 ## `GET /health`
 
 Confirma que a API responde e que o banco pode ser lido. Útil para monitoramento e para saber se a carga terminou.

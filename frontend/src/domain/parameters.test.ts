@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ParametersState } from '../api/types'
 import { findTopic } from './help'
+import { HELP_TOPICS } from '../../../backend/src/modules/help/help.dataset.ts'
 import { fillParams, formatParam } from './parameters'
 
 const state = {
@@ -37,8 +38,8 @@ describe('parâmetros na interface', () => {
   })
 
   it('a ajuda leva quem quer ajustar limites para a tela de Parâmetros', () => {
-    expect(findTopic('como ajusto os parâmetros da fila')?.id).toBe('parameters')
-    expect(findTopic('quero calibrar os limites')?.id).toBe('parameters')
-    expect(findTopic('como calcula a perda em reais')?.id).toBe('loss')
+    expect(findTopic('como ajusto os parâmetros da fila', HELP_TOPICS)?.id).toBe('parameters')
+    expect(findTopic('quero calibrar os limites', HELP_TOPICS)?.id).toBe('parameters')
+    expect(findTopic('como calcula a perda em reais', HELP_TOPICS)?.id).toBe('loss')
   })
 })

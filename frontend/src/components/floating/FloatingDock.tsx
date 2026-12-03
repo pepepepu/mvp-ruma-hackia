@@ -28,12 +28,13 @@ const Buttons = styled.div`
   gap: 12px;
   ${MOBILE} { &[data-hidden='true'] { display: none; } }
 `
-const Panel = styled.div`
+const Panel = styled.div<{ $wide: boolean }>`
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  width: min(400px, calc(100vw - 48px));
-  max-height: min(640px, calc(100dvh - 130px));
+  width: min(${(p) => (p.$wide ? 520 : 400)}px, calc(100vw - 48px));
+  max-height: ${(p) => (p.$wide ? 'min(calc(100dvh - 130px), max(640px, 72dvh))' : 'min(640px, calc(100dvh - 130px))')};
+  min-height: ${(p) => (p.$wide ? 'min(560px, calc(100dvh - 130px))' : 'auto')};
   border-radius: 18px;
   background: ${t.color.surface};
   border: 1px solid ${t.color.border};
@@ -47,6 +48,7 @@ const Panel = styled.div`
     bottom: 0;
     width: auto;
     max-height: 86dvh;
+    min-height: auto;
     border-radius: 20px 20px 0 0;
     border-bottom: 0;
     transform-origin: bottom center;
@@ -140,7 +142,7 @@ export function FloatingDock() {
     <Dock ref={dockRef}>
       {shown && <Backdrop data-backdrop onClick={close} />}
       {shown && (
-        <Panel data-panel role="dialog" aria-labelledby={`panel-${shown}-title`}>
+        <Panel data-panel $wide={shown === 'help'} role="dialog" aria-labelledby={`panel-${shown}-title`}>
           {shown === 'method' ? <MethodologyPanel onClose={close} /> : <HelpChat chat={chat} onClose={close} onAction={onAction} />}
         </Panel>
       )}

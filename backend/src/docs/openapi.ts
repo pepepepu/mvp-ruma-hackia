@@ -60,6 +60,7 @@ export const openApiDocument = {
     { name: 'Produção', description: 'Registros de produção por poço e mês (o dado carregado dos CSVs).' },
     { name: 'Resumos', description: 'Agregados por mês e por operadora.' },
     { name: 'Carga', description: 'Arquivos da ANP importados para o banco.' },
+    { name: 'Ajuda', description: 'Perguntas prontas da ajuda e o assistente técnico (IA) para o que não está no manual.' },
     { name: 'Sistema', description: 'Saúde da API.' },
   ],
   paths: {
@@ -300,6 +301,51 @@ export const openApiDocument = {
         summary: 'Campos de uma operadora',
         parameters: [{ ...textFilter('operator', 'Operadora.', 'Petrobras'), required: true }],
         responses: { 200: { description: 'Campos em ordem alfabética.', content: { 'application/json': { example: { data: ['ARARA AZUL', 'LESTE DO URUCU'] } } } } },
+      },
+    },
+    '/api/v1/help/topics': {
+      get: {
+        tags: ['Ajuda'],
+        summary: 'Dataset da ajuda',
+        description: 'Perguntas prontas com resposta revisada. Os textos citam parâmetros como `{chave}`; o frontend troca pelo valor salvo. `starters` são as perguntas exibidas ao abrir o chat.',
+        responses: { 200: { description: 'Dataset.', content: { 'application/json': { example: { data: [{ id: 'loss', question: 'Como o R$ em risco é calculado?', keywords: ['perda', 'risco'], answer: ['R$ em risco = … × {lossDays} × {barrelPrice}.'] }], starters: ['import', 'anp', 'method', 'visit', 'loss'] } } } } },
+      },
+    },
+    '/api/v1/help/ask': {
+      post: {
+        tags: ['Ajuda'],
+        summary: 'Pergunta livre (dataset ou IA), em Server-Sent Events',
+        description: [
+          'Se a pergunta casa com o dataset, responde `topic`. Senão, a IA responde com base no manual e num retrato dos dados do escopo (`operator`/`field`).',
+          '',
+          'Eventos: `topic` {topicId} · `start` {source} seguido de `delta` {text}… · `refusal` {reason, message} (mensagem fixa; descarta deltas) · `unavailable` (IA não configurada) · `error` {code, message} (falha do provedor; descarta deltas) · sempre `done` no fim.',
+          '',
+          'Limite: 10 perguntas por minuto por IP (429 com `Retry-After`).',
+        ].join('\n'),
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['question'],
+                additionalProperties: false,
+                properties: {
+                  question: { type: 'string', minLength: 1, maxLength: 500 },
+                  operator: { type: 'string', maxLength: 120 },
+                  field: { type: 'string', maxLength: 120 },
+                  history: { type: 'array', maxItems: 20, description: 'Últimas trocas; só as 5 mais recentes são usadas.', items: { type: 'object', properties: { question: { type: 'string' }, answer: { type: 'string' } } } },
+                },
+              },
+              example: { question: 'Quais poços têm o maior R$ em risco?', operator: 'Petrobras', history: [] },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Stream SSE.', content: { 'text/event-stream': { example: 'event: start\ndata: {"source":"ia"}\n\nevent: delta\ndata: {"text":"O primeiro poço…"}\n\nevent: done\ndata: {}\n\n' } } },
+          400: badRequest,
+          429: errorResponse('Muitas perguntas em sequência.', { error: { code: 'RATE_LIMITED', message: 'Muitas perguntas em sequência. Aguarde um instante e tente novamente.', details: { retryAfter: 42 } } }),
+        },
       },
     },
     '/api/v1/parameters': {
