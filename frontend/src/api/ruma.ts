@@ -14,6 +14,8 @@ import type {
   QueuePage,
   QueueSummary,
   QueueWellDetail,
+  RadarLevel,
+  RadarPage,
   StatusFilter,
   WellOption,
 } from './types'
@@ -86,6 +88,14 @@ export const simulateParameters = (s: Settings, values: Partial<ParameterValues>
     signal,
   })
 
+
+/** Radar do próximo mês: chance de cada poço entrar em alerta no mês seguinte. */
+export const getRadar = (s: Settings, q: { page?: number; pageSize?: number; level?: RadarLevel } = {}, signal?: AbortSignal) =>
+  request<RadarPage>('/api/v1/radar', { params: { ...scope(s), ...q }, signal })
+
+/** Série mensal do escopo (R$ em risco, parte em Investigar e quantos poços em Investigar). Poucos KB. */
+export const getTrend = (s: Settings, signal?: AbortSignal) =>
+  request<{ meta: { operator: string; field: string; period: string | null }; data: { period: string; loss: number; investigateLoss: number; investigate: number }[] }>('/api/v1/trend', { params: scope(s), signal })
 
 export const getMap = (s: Settings, signal?: AbortSignal) => request<MapResponse>('/api/v1/map', { params: scope(s), signal })
 

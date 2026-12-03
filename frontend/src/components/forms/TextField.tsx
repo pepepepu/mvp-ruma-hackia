@@ -13,7 +13,7 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
   const id = useId()
   const control = (
     <ControlWrap $icon={!!icon} $invalid={!!error}>
-      {icon && <span className="lead"><Icon name={icon} size={18} className="" /></span>}
+      {icon && <span className="lead"><Icon name={icon} size={17} /></span>}
       <input ref={ref} id={input.id ?? id} aria-invalid={!!error || undefined} {...input} />
     </ControlWrap>
   )

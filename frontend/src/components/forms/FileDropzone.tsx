@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import styled from 'styled-components'
-import { theme as t } from '../../theme/tokens'
 import { fileSize } from '../../domain/format'
+import { gsap, prefersReducedMotion, useGSAP } from '../../motion'
+import { t } from '../../theme/tokens'
 import { Icon } from '../Icon'
-import { gsap, prefersReducedMotion, useGSAP } from '../screen/motion'
 
 export interface FileDropzoneProps {
   files: File[]
@@ -24,39 +24,39 @@ const Zone = styled.div<{ $over: boolean; $compact: boolean }>`
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: ${(p) => (p.$compact ? '96px' : '210px')};
-  padding: ${(p) => (p.$compact ? '16px' : '28px 20px')};
+  gap: 10px;
+  min-height: ${(p) => (p.$compact ? '96px' : '240px')};
+  padding: ${(p) => (p.$compact ? '18px' : '32px 20px')};
   text-align: center;
-  border-radius: ${t.radius.md};
-  border: 2px dashed color-mix(in srgb, ${t.color.primary} ${(p) => (p.$over ? '90%' : '40%')}, transparent);
-  background: color-mix(in srgb, ${t.color.primary} ${(p) => (p.$over ? '10%' : '3%')}, transparent);
-  color: ${t.color.primaryText};
+  border-radius: ${t.radius.card};
+  background: ${(p) => (p.$over ? t.c.accentSoft : t.c.sunken)};
+  outline: 1.5px dashed ${(p) => (p.$over ? t.c.accent : t.c.subtle)};
+  outline-offset: -10px;
+  color: ${t.c.text};
   cursor: pointer;
-  transition: border-color 0.2s ease, background 0.2s ease;
-  &:hover { border-color: color-mix(in srgb, ${t.color.primary} 70%, transparent); }
-  &:focus-visible { outline: 3px solid ${t.color.focus}; outline-offset: 3px; }
-  .badge { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 18px; background: color-mix(in srgb, ${t.color.primary} 12%, transparent); }
-  strong { font-size: 15.5px; }
-  p { margin: 0; font-size: 13px; opacity: 0.85; }
-  kbd { font: 600 11.5px ${t.font}; padding: 2px 6px; border-radius: 6px; border: 1px solid currentColor; opacity: 0.8; }
-  u { text-underline-offset: 3px; }
+  transition: background 0.25s ease, outline-color 0.25s ease;
+  &:hover { outline-color: ${t.c.text2}; }
+  &:focus-visible { outline: 2px solid var(--focus); outline-offset: -10px; }
+  .badge { display: grid; place-items: center; width: 64px; height: 64px; border-radius: ${t.radius.pill}; background: ${t.c.ink}; color: ${t.c.onInk}; }
+  strong { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+  p { margin: 0; font-size: 13px; color: ${t.c.muted}; }
+  kbd { font: 600 11.5px ${t.font}; padding: 2px 7px; border-radius: 999px; background: ${t.c.surface}; color: ${t.c.text2}; }
+  u { text-underline-offset: 3px; color: ${t.c.text}; }
   @media (hover: none) { .paste, .drag { display: none; } }
 `
 const Picked = styled.li`
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 16px;
-  border-radius: ${t.radius.md};
-  border: 1px solid ${t.color.border};
-  background: ${t.color.surfaceAlt};
-  .file { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; background: ${t.color.primarySoft}; color: ${t.color.primaryText}; flex: none; }
+  padding: 12px 12px 12px 14px;
+  border-radius: 20px;
+  background: ${t.c.sunken};
+  .file { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: ${t.c.surface}; color: ${t.c.text}; flex: none; }
   .meta { min-width: 0; flex: 1; }
-  .meta strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ${t.color.text}; }
-  .meta small, .meta .desc { display: block; color: ${t.color.muted}; font-size: 12.5px; }
-  button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border-radius: 10px; color: ${t.color.muted}; }
-  button:hover { color: ${t.color.danger}; border-color: ${t.color.danger}; }
+  .meta strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: ${t.c.text}; }
+  .meta small, .meta .desc { display: block; color: ${t.c.muted}; font-size: 12.5px; }
+  button { display: grid; place-items: center; width: 38px; height: 38px; border-radius: ${t.radius.pill}; background: ${t.c.surface}; color: ${t.c.muted}; transition: color 0.2s ease; }
+  button:hover { color: ${t.c.danger}; }
 `
 const PickedList = styled.ul`
   margin: 0 0 12px;
@@ -122,13 +122,13 @@ export function FileDropzone({ files, onAdd, onRemove, accept = '.csv', multiple
         <PickedList>
           {files.map((file) => (
             <Picked key={file.name + file.size + file.lastModified} data-picked>
-              <span className="file"><Icon name="csv" size={24} weight="duotone" className="" /></span>
+              <span className="file"><Icon name="csv" size={22} /></span>
               <span className="meta">
                 <strong>{file.name}</strong>
                 {describe ? <span className="desc">{describe(file)}</span> : <small>{fileSize(file.size)}</small>}
               </span>
               <button type="button" aria-label={'Remover ' + file.name} onClick={() => onRemove(file)}>
-                <Icon name="trash" size={18} className="" />
+                <Icon name="trash" size={17} />
               </button>
             </Picked>
           ))}
@@ -147,7 +147,7 @@ export function FileDropzone({ files, onAdd, onRemove, accept = '.csv', multiple
           onDrop={drop}
           aria-label="Escolher arquivos"
         >
-          {!(compact || files.length > 0) && <span className="badge"><Icon name="upload" size={30} weight="duotone" className="" /></span>}
+          {!(compact || files.length > 0) && <span className="badge"><Icon name="upload" size={28} /></span>}
           <strong className="drag">{over ? 'Solte para anexar' : files.length ? 'Adicionar mais meses' : title}</strong>
           <p><span className="drag">ou </span><u>clique para escolher</u>{allowPaste && <span className="paste"> · ou cole com <kbd>Ctrl</kbd>+<kbd>V</kbd></span>}</p>
           {hint && !files.length && <p>{hint}</p>}

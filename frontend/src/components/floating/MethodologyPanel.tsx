@@ -3,11 +3,9 @@ import styled from 'styled-components'
 import { fmt } from '../../domain/format'
 import { paramText } from '../../domain/parameters'
 import { useRuma } from '../../state/useRuma'
-import { theme as t } from '../../theme/tokens'
-import { Badge } from '../Badge'
-import { CardMessage } from '../cards'
-import { ActionButton } from '../screen'
+import { numeric, t } from '../../theme/tokens'
 import { Icon, type IconName } from '../Icon'
+import { Button, CardMessage, StatusTag } from '../ui'
 import { FloatingPanel } from './FloatingPanel'
 
 type Step = { icon: IconName; title: string; text: string; formula: string }
@@ -23,11 +21,11 @@ const steps = (p: P, band: string): Step[] => [
 const Wrap = styled.div`
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 18px 18px 20px;
+  gap: 24px;
+  padding: 20px 20px 22px;
   font-size: 13.5px;
-  color: ${t.color.text};
-  h3 { margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.13em; text-transform: uppercase; color: ${t.color.muted}; }
+  color: ${t.c.text2};
+  h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: ${t.c.text}; }
 `
 const Steps = styled.ol`
   position: relative;
@@ -36,33 +34,32 @@ const Steps = styled.ol`
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  &::before { content: ''; position: absolute; left: 17px; top: 18px; bottom: 18px; width: 2px; background: ${t.color.borderSoft}; }
-  li { position: relative; display: grid; grid-template-columns: 36px 1fr; gap: 12px; }
-  .n { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: ${t.color.primarySoft}; color: ${t.color.primaryText}; border: 1px solid color-mix(in srgb, ${t.color.primary} 25%, transparent); }
-  strong { display: block; font-size: 14px; color: ${t.color.text}; }
-  p { margin: 2px 0 6px; color: ${t.color.muted}; line-height: 1.45; }
-  code { display: inline-block; padding: 3px 8px; border-radius: 7px; background: ${t.color.surfaceAlt}; border: 1px solid ${t.color.borderSoft}; color: ${t.color.primaryText}; font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  gap: 16px;
+  &::before { content: ''; position: absolute; left: 18px; top: 20px; bottom: 20px; width: 1.5px; background: ${t.c.line}; }
+  li { position: relative; display: grid; grid-template-columns: 38px 1fr; gap: 14px; }
+  .n { position: relative; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: ${t.c.ink}; color: ${t.c.onInk}; }
+  strong { display: block; font-size: 14px; font-weight: 600; color: ${t.c.text}; }
+  p { margin: 3px 0 8px; color: ${t.c.muted}; line-height: 1.5; }
+  code { display: inline-block; padding: 5px 11px; border-radius: ${t.radius.pill}; background: ${t.c.sunken}; color: ${t.c.text}; font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 `
 const Scale = styled.div`
-  .bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; }
-  .bar span:nth-child(1) { flex: 3; background: ${t.color.amber}; }
-  .bar span:nth-child(2) { flex: 2; background: ${t.color.primary}; opacity: 0.55; }
-  .bar span:nth-child(3) { flex: 4; background: ${t.color.border}; }
-  .marks { position: relative; display: flex; height: 18px; font-size: 11px; font-weight: 600; color: ${t.color.muted}; }
-  .marks span { position: absolute; top: 4px; transform: translateX(-50%); }
-  ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-  li { display: grid; grid-template-columns: 104px 1fr; align-items: start; gap: 10px; color: ${t.color.muted}; font-size: 12.5px; line-height: 1.45; }
-  li .pill { justify-self: start; margin-top: 1px; }
+  .bar { display: flex; gap: 3px; height: 10px; }
+  .bar span { border-radius: ${t.radius.pill}; }
+  .bar span:nth-child(1) { flex: 3; background: ${t.c.accent}; }
+  .bar span:nth-child(2) { flex: 2; background: ${t.c.accentSoft}; box-shadow: inset 0 0 0 1px ${t.c.accentLine}; }
+  .bar span:nth-child(3) { flex: 4; background: ${t.c.sunken}; }
+  .marks { position: relative; display: flex; height: 20px; font-size: 11.5px; font-weight: 600; color: ${t.c.muted}; ${numeric} }
+  .marks span { position: absolute; top: 5px; transform: translateX(-50%); }
+  ul { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  li { display: grid; grid-template-columns: 112px 1fr; align-items: start; gap: 10px; color: ${t.c.muted}; font-size: 12.5px; line-height: 1.5; }
 `
 const Loss = styled.div`
-  padding: 14px 15px;
-  border-radius: ${t.radius.md};
-  background: ${t.color.tint};
-  border: 1px solid ${t.color.borderSoft};
-  .formula { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; font-weight: 700; color: ${t.color.primaryText}; font-size: 14px; }
-  .formula i { font-style: normal; color: ${t.color.subtle}; font-weight: 500; }
-  small { display: block; line-height: 1.45; }
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: ${t.c.sunken};
+  .formula { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; font-weight: 600; color: ${t.c.text}; font-size: 14px; letter-spacing: -0.01em; }
+  .formula i { font-style: normal; color: ${t.c.muted}; font-weight: 500; }
+  small { display: block; line-height: 1.5; color: ${t.c.muted}; font-size: 12.5px; }
 `
 export function MethodologyPanel({ onClose }: { onClose: () => void }) {
   const { parameters } = useRuma()
@@ -82,7 +79,7 @@ export function MethodologyPanel({ onClose }: { onClose: () => void }) {
           <Steps>
             {steps(p, fmt(parameters.values.similarBand, 1)).map((s) => (
               <li key={s.title}>
-                <span className="n"><Icon name={s.icon} size={18} className="" /></span>
+                <span className="n"><Icon name={s.icon} size={17} /></span>
                 <div>
                   <strong>{s.title}</strong>
                   <p>{s.text}</p>
@@ -102,10 +99,10 @@ export function MethodologyPanel({ onClose }: { onClose: () => void }) {
               <span style={{ left: '55.5%' }}>−{p('observeDrop')}</span>
             </div>
             <ul>
-              <li><Badge status="Investigar" /> vazão {p('investigateDrop')} ou mais abaixo da curva, parou de produzir, ou operou menos de {p('uptimeInvestigate')} do mês ficando {p('uptimeGap')} abaixo dos parecidos (com perda). Com confiança baixa, só com vazão {p('typeCurveDrop')} ou mais abaixo da curva-tipo</li>
-              <li><Badge status="Observar" /> vazão entre {p('observeDrop')} e {p('investigateDrop')} abaixo da curva, ou tempo produzindo {p('uptimeGap')} abaixo dos parecidos. É o máximo para poço com confiança baixa</li>
-              <li><Badge status="Pode esperar" /> dentro do esperado</li>
-              <li><Badge status="Sem referência" /> poço novo sem parecidos de mesma idade suficientes: sem R$ em risco, no fim da fila e fora de "Para investigar"</li>
+              <li><StatusTag status="Investigar" /> vazão {p('investigateDrop')} ou mais abaixo da curva, parou de produzir, ou operou menos de {p('uptimeInvestigate')} do mês ficando {p('uptimeGap')} abaixo dos parecidos (com perda). Com confiança baixa, só com vazão {p('typeCurveDrop')} ou mais abaixo da curva-tipo</li>
+              <li><StatusTag status="Observar" /> vazão entre {p('observeDrop')} e {p('investigateDrop')} abaixo da curva, ou tempo produzindo {p('uptimeGap')} abaixo dos parecidos. É o máximo para poço com confiança baixa</li>
+              <li><StatusTag status="Pode esperar" /> dentro do esperado</li>
+              <li><StatusTag status="Sem referência" /> poço novo sem parecidos de mesma idade suficientes: sem R$ em risco, no fim da fila e fora de "Para investigar"</li>
             </ul>
           </Scale>
         </section>
@@ -114,16 +111,16 @@ export function MethodologyPanel({ onClose }: { onClose: () => void }) {
           <h3>R$ em risco e ordem da fila</h3>
           <Loss>
             <div className="formula">[(esperada − real) <i>×</i> operado <i>+</i> esperada <i>×</i> parado além do normal] <i>×</i> {p('lossDays')} <i>×</i> {p('barrelPrice')}</div>
-            <small className="muted">Vazões em bbl por dia produzido; tempos em fração do mês. Sem produção no mês anterior, só as horas paradas contam, limitadas a {p('downtimeCap')} a produção do mês. A fila vai do maior para o menor R$ em risco ajustado. {parameters.values.barrelPriceNote}</small>
+            <small>Vazões em bbl por dia produzido; tempos em fração do mês. Sem produção no mês anterior, só as horas paradas contam, limitadas a {p('downtimeCap')} a produção do mês. A fila vai do maior para o menor R$ em risco ajustado. {parameters.values.barrelPriceNote}</small>
           </Loss>
           <Loss style={{ marginTop: 10 }}>
             <div className="formula">R$ em risco ajustado <i>=</i> R$ em risco <i>×</i> peso <i>(1 normal · {p('confidenceWeight')} baixa)</i></div>
-            <small className="muted">Confiança baixa: poço com menos de {p('newMonths')} de produção, esperado pela curva-tipo dos parecidos, ou ajuste com só {p('curveMinMonths')}. O peso serve só para ordenar: a tela sempre mostra o R$ em risco inteiro, e as contagens do topo somam esse valor inteiro.</small>
+            <small>Confiança baixa: poço com menos de {p('newMonths')} de produção, esperado pela curva-tipo dos parecidos, ou ajuste com só {p('curveMinMonths')}. O peso serve só para ordenar: a tela sempre mostra o R$ em risco inteiro, e as contagens do topo somam esse valor inteiro.</small>
           </Loss>
         </section>
 
         <section data-panel-item>
-          <ActionButton icon="sliders" onClick={() => { onClose(); navigate('/parametros') }}>Ajustar parâmetros</ActionButton>
+          <Button variant="solid" icon="sliders" trailing="arrowRight" onClick={() => { onClose(); navigate('/parametros') }}>Ajustar parâmetros</Button>
         </section>
       </Wrap>
     </FloatingPanel>

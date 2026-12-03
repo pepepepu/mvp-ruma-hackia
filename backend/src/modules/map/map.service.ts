@@ -52,6 +52,32 @@ export function createMapService(db: Database, queue: QueueService, radar: Radar
   const locations = createLocationsRepository(db)
 
   return {
+    /**
+     * Série mensal do escopo (operadora e campo): R$ em risco total, a parte em Investigar e quantos
+     * poços em Investigar. Não depende das coordenadas e responde em poucos KB, para a tela de Relatórios.
+     */
+    trend(q: QueueScopeQuery) {
+      const { meta, data } = queue.items(q)
+      const history = radar.history()
+      const sums = new Map<string, { loss: number; investigateLoss: number; investigate: number }>()
+      for (const item of data) {
+        for (const h of history.get(item.wellId) ?? []) {
+          let s = sums.get(h.period)
+          if (!s) sums.set(h.period, (s = { loss: 0, investigateLoss: 0, investigate: 0 }))
+          s.loss += h.loss
+          if (h.alert === 'Investigar') {
+            s.investigateLoss += h.loss
+            s.investigate++
+          }
+        }
+      }
+      const periods = [...sums.keys()].sort()
+      return {
+        meta: { operator: meta.operator, field: meta.field, period: meta.period },
+        data: periods.map((period) => ({ period, ...sums.get(period)! })),
+      }
+    },
+
     map(q: QueueScopeQuery): MapResponse {
       const { meta, data } = queue.items(q)
       const find = locations.lookup()

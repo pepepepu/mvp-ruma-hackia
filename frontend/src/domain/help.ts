@@ -167,7 +167,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     question: 'Como ajusto os limites e o preço do barril?',
     keywords: ['parametro', 'parametros', 'configurar', 'configuracao', 'ajustar', 'calibrar', 'mudar preco', 'mudar limite', 'alterar limite'],
     answer: [
-      'Em Parâmetros, no menu Análise, a equipe ajusta quem vai para a investigação (hoje {investigateDrop} de queda para Investigar e {observeDrop} para Observar), o preço do barril ({barrelPrice}) e os dias da perda ({lossDays}).',
+      'Em Parâmetros (na engrenagem do topo), a equipe ajusta quem vai para a investigação (hoje {investigateDrop} de queda para Investigar e {observeDrop} para Observar), o preço do barril ({barrelPrice}) e os dias da perda ({lossDays}).',
       'Antes de salvar, a tela mostra quantos poços mudariam de situação. Ao salvar, a fila é recalculada na hora para todo mundo.',
     ],
     action: { kind: 'route', label: 'Abrir Parâmetros', to: '/parametros' },
@@ -176,13 +176,13 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: 'theme',
     question: 'Como ativo o modo noturno?',
     keywords: ['escuro', 'noturno', 'noite', 'dark', 'tema', 'claro', 'cores'],
-    answer: ['No rodapé da barra lateral há a chave "Modo noturno". A escolha fica salva para a próxima visita.'],
+    answer: ['Abra a engrenagem no canto superior direito e ligue a chave "Modo noturno". Ali também dá para trocar a cor de destaque. As escolhas ficam salvas para a próxima visita.'],
   },
   {
     id: 'sidebar',
-    question: 'Como recolho a barra lateral?',
+    question: 'Onde fica o menu de telas?',
     keywords: ['sidebar', 'barra lateral', 'menu', 'recolher', 'esconder', 'expandir', 'atalho', 'teclado'],
-    answer: ['Use o botão no rodapé da barra lateral ou o atalho Ctrl+B (⌘+B no Mac). No celular, o menu abre pelo ícone no topo.'],
+    answer: ['As telas ficam nas abas em pill no topo da página. Dados e fontes e Parâmetros estão na engrenagem, à direita. A operadora e o campo se escolhem no botão de escopo ao lado.'],
   },
   {
     id: 'refresh',

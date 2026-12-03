@@ -2,19 +2,22 @@ import { ColumnLayer } from '@deck.gl/layers'
 import { MapboxOverlay } from '@deck.gl/mapbox'
 import maplibregl, { type StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import styled from 'styled-components'
 import { getMap, uploadLocations } from '../api/ruma'
 import type { MapWell } from '../api/types'
 import { useApiData } from '../api/useApiData'
-import { Card, Kpi, KpiStrip } from '../components/cards'
-import { Icon } from '../components/Icon'
-import { ActionButton, EmptyState, MainScreenTemplate, NoDataState, ScrollColumn, Split } from '../components/screen'
+import { gsap, prefersReducedMotion, useGSAP } from '../motion'
+import { EmptyState, LoadingState, NoDataState, PageTemplate, RefreshButton } from '../components/screen'
+import { Button, Card, ListRow, ListRows, Rank, StatusTag } from '../components/ui'
+import { Legend } from '../components/viz'
 import { useToast } from '../components/toast'
-import { fmt, moneyShort, monthShort } from '../domain/format'
+import { fmt, monthLabel, moneyShort, monthShort } from '../domain/format'
 import { useRuma } from '../state/useRuma'
-import { MOBILE, theme as t } from '../theme/tokens'
+import { ACCENTS, palettes, type ThemeName } from '../theme/palette'
+import { MOBILE, numeric, t } from '../theme/tokens'
+import { useAppearance } from '../theme/useTheme'
 
 type RGBA = [number, number, number, number]
 
@@ -26,113 +29,111 @@ const STYLES = {
 const BLANK = (dark: boolean): StyleSpecification => ({
   version: 8,
   sources: {},
-  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': dark ? '#0e1415' : '#eef1ec' } }],
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': dark ? '#1B1E23' : '#EDEFF2' } }],
 })
 
-const COLORS: Record<string, RGBA> = {
-  Investigar: [214, 128, 28, 235],
-  Observar: [23, 121, 111, 225],
-  'Pode esperar': [150, 172, 162, 170],
-  'Sem referência': [190, 196, 192, 150],
+const rgb = (hex: string, a: number): RGBA => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16), a]
+
+/** Cores das colunas: só o acento, o grafite e cinzas, como o resto da interface. */
+function columnColors(theme: ThemeName, accent: string): Record<string, RGBA> {
+  const p = palettes[theme]
+  return {
+    Investigar: rgb(accent, 240),
+    Observar: rgb(p.ink, 215),
+    'Pode esperar': rgb(p.subtle, 150),
+    'Sem referência': rgb(p.line, 140),
+  }
 }
 
-/** Mapa: ocupa o resto do card numa tela limitada a 100dvh. */
-const Stage = styled.div`
-  position: relative;
-  flex: 1;
-  min-height: 420px;
-  border-radius: 12px;
-  overflow: hidden;
-  background: ${t.color.tint};
-  .maplibregl-ctrl-attrib { font-size: 10px; }
-  ${MOBILE} { height: 62vh; min-height: 360px; }
+/** Mapa em tela cheia, atrás de tudo; os cards flutuam por cima, como num app de mapas. */
+const Full = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: ${t.c.sunken};
+  .gl { position: absolute; inset: 0; }
+  .maplibregl-ctrl-attrib { font-size: 10px; border-radius: ${t.radius.pill}; }
+  .maplibregl-ctrl-bottom-right { margin: 0 20px 22px 0; }
+  .maplibregl-ctrl-group { border-radius: ${t.radius.inner}; box-shadow: ${t.shadow.raised}; overflow: hidden; }
+  .float > section { box-shadow: ${t.shadow.float}; }
+  .left, .right { position: absolute; top: calc(var(--bar-h, 96px) + 6px); z-index: 2; display: flex; flex-direction: column; gap: 12px; }
+  .left { left: 24px; width: 360px; }
+  .right { right: 24px; width: 360px; max-height: calc(100dvh - var(--bar-h, 96px) - 150px); }
+  .right > section { min-height: 0; }
+  .right section > div { min-height: 0; }
+  .bottom { position: absolute; left: 50%; bottom: 22px; translate: -50% 0; width: min(760px, calc(100vw - 48px)); z-index: 3; }
+  .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin-top: 4px; }
+  .kpis div { padding: 0 12px; border-left: 1px solid ${t.c.lineSoft}; }
+  .kpis div:first-child { padding-left: 0; border-left: 0; }
+  .kpis small { display: block; font-size: 11.5px; color: ${t.c.muted}; white-space: nowrap; }
+  .kpis b { display: block; margin-top: 4px; font-size: 19px; font-weight: 600; letter-spacing: -0.035em; color: ${t.c.text}; ${numeric} }
+  .kpis div:first-child b { color: ${t.c.accentText}; }
+  .actions { display: flex; gap: 8px; margin-top: 16px; }
+  @media (max-width: 1080px) { .right { display: none; } }
+  ${MOBILE} {
+    .left { left: 12px; right: 12px; width: auto; }
+    .left .sub { display: none; }
+    .bottom { bottom: 12px; width: calc(100vw - 24px); }
+    .maplibregl-ctrl-bottom-right { display: none; }
+  }
 `
+/** Controle do tempo em pill, flutuando sobre o mapa. */
 const Overlay = styled.div`
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 14px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: color-mix(in srgb, ${t.color.surface} 92%, transparent);
-  border: 1px solid ${t.color.border};
-  box-shadow: ${t.shadow.raised};
-  backdrop-filter: blur(6px);
-  z-index: 2;
-  .time { flex: 1 1 260px; display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .time input { flex: 1; accent-color: ${t.color.primary}; min-width: 0; padding: 0; border: 0; background: none; }
-  .time .month { min-width: 64px; font-weight: 700; font-size: 13px; color: ${t.color.text}; text-align: right; }
-  .play { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 10px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11.5px; color: ${t.color.muted}; }
-  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
-  ${MOBILE} { left: 8px; right: 8px; bottom: 8px; padding: 10px; .legend { display: none; } }
+  gap: 10px 18px;
+  padding: 8px 20px 8px 8px;
+  border-radius: ${t.radius.pill};
+  background: color-mix(in srgb, ${t.c.surface} 94%, transparent);
+  box-shadow: ${t.shadow.float};
+  backdrop-filter: blur(12px);
+  .time { flex: 1 1 260px; display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .time input { flex: 1; accent-color: ${t.c.ink}; min-width: 0; padding: 0; border: 0; background: none; }
+  .time .month { min-width: 64px; padding: 6px 12px; border-radius: ${t.radius.pill}; background: ${t.c.ink}; color: ${t.c.onInk}; font-weight: 600; font-size: 12.5px; text-align: center; ${numeric} }
+  ${MOBILE} { border-radius: ${t.radius.card}; padding: 8px; .legend { display: none; } }
+`
+/** Telas sem mapa (sem dados, sem coordenadas, carregando) ficam no fluxo normal, abaixo do topo. */
+const Plain = styled.div`
+  padding: calc(var(--bar-h, 96px) + 26px) 32px 64px;
+  max-width: 1680px;
+  margin: 0 auto;
+  ${MOBILE} { padding: calc(var(--bar-h, 80px) + 14px) 16px 48px; }
 `
 /** Poço escolhido no mapa: rótulo → valor, como no painel da Fila. */
 const Picked = styled.dl`
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 8px 12px;
-  margin: 0 0 16px;
-  font-size: 13px;
-  dt { color: ${t.color.muted}; }
-  dd { margin: 0; text-align: right; font-weight: 600; color: ${t.color.text}; font-variant-numeric: tabular-nums; }
-  dd.risk { color: ${t.color.danger}; font-weight: 700; }
-`
-/** Lista clicável dos maiores riscos do mês. */
-const Top = styled.ol`
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  li + li { border-top: 1px solid ${t.color.borderSoft}; }
-  button { width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 6px; border: 0; border-radius: 8px; background: none; text-align: left; color: ${t.color.text}; cursor: pointer; }
-  button:hover { background: ${t.color.rowHover}; }
-  button[aria-pressed='true'] { background: ${t.color.rowSelected}; }
-  .n { font-size: 12px; font-weight: 600; color: ${t.color.subtle}; font-variant-numeric: tabular-nums; }
-  .w { min-width: 0; }
-  .w b { display: block; font-size: 13px; }
-  .w small { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: ${t.color.muted}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .v { font-size: 13px; font-weight: 700; color: ${t.color.danger}; font-variant-numeric: tabular-nums; }
+  gap: 0 12px;
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  dt, dd { padding: 11px 0; border-top: 1px solid ${t.c.lineSoft}; }
+  dt:first-of-type, dd:first-of-type { border-top: 0; padding-top: 0; }
+  dt { color: ${t.c.muted}; }
+  dd { margin: 0; text-align: right; font-weight: 600; color: ${t.c.text}; ${numeric} }
 `
 const Hint = styled.p`
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
-  color: ${t.color.muted};
-`
-const Clear = styled.button`
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: ${t.color.subtle};
-  &:hover { background: ${t.color.tint}; color: ${t.color.text}; }
+  color: ${t.c.muted};
 `
 
-function useDarkTheme() {
-  const read = () => document.documentElement.getAttribute('data-theme') === 'dark'
-  const [dark, setDark] = useState(read)
-  useEffect(() => {
-    const obs = new MutationObserver(() => setDark(read()))
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => obs.disconnect()
-  }, [])
-  return dark
+/** Espaço livre do mapa: desconta o topo e os cards flutuantes. */
+function mapPadding() {
+  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-h')) || 96
+  const wide = innerWidth > 1080
+  const small = innerWidth <= 720
+  return { top: bar + (small ? 190 : 30), bottom: small ? 100 : 110, left: small ? 20 : 410, right: wide ? 410 : 40 }
 }
 
 export default function MapPage() {
   const { hasData, status, error, settings, select, reload, loadedAt, version } = useRuma()
   const navigate = useNavigate()
   const toast = useToast()
-  const dark = useDarkTheme()
+  const { theme, accent } = useAppearance()
+  const dark = theme === 'dark'
+  const colors = useMemo(() => columnColors(theme, ACCENTS.find((a) => a.id === accent)?.value ?? ACCENTS[0].value), [theme, accent])
   const [uploads, setUploads] = useState(0)
   const res = useApiData(hasData && settings.operator ? (signal) => getMap(settings, signal) : null, [hasData, settings.operator, settings.field, version, uploads])
   const data = res.data
@@ -148,6 +149,7 @@ export default function MapPage() {
   const mapRef = useRef<maplibregl.Map | null>(null)
   const overlayRef = useRef<MapboxOverlay | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
 
   const wells = useMemo(() => data?.data ?? [], [data])
   const maxLoss = useMemo(() => Math.max(1, ...wells.flatMap((w) => w.history.map((h) => h.loss))), [wells])
@@ -173,7 +175,7 @@ export default function MapPage() {
       }
     })
     map.on('zoomend', () => setZoom(map.getZoom()))
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right')
     const overlay = new MapboxOverlay({ interleaved: false, layers: [] })
     map.addControl(overlay)
     const cells = new Map<string, number>()
@@ -192,7 +194,7 @@ export default function MapPage() {
         [Math.min(...lons), Math.min(...lats)],
         [Math.max(...lons), Math.max(...lats)],
       ],
-      { padding: { top: 60, bottom: 130, left: 40, right: 60 }, pitch: 55, bearing: -18, duration: 0, maxZoom: 12 },
+      { padding: mapPadding(), pitch: 55, bearing: -18, duration: 0, maxZoom: 12 },
     )
     setZoom(map.getZoom())
     mapRef.current = map
@@ -224,10 +226,10 @@ export default function MapPage() {
       getFillColor: (w) => {
         const h = period ? byPeriod.get(w.wellId)?.get(period) : undefined
         if (!h) return [0, 0, 0, 0]
-        const c = COLORS[h.alert] ?? COLORS['Pode esperar']!
+        const c = colors[h.alert] ?? colors['Pode esperar']!
         return w.placement === 'exact' ? c : ([c[0], c[1], c[2], Math.round(c[3] * 0.6)] as RGBA)
       },
-      updateTriggers: { getElevation: [period, maxLoss], getFillColor: [period] },
+      updateTriggers: { getElevation: [period, maxLoss], getFillColor: [period, colors] },
       transitions: { getElevation: { duration: 700 }, getFillColor: { duration: 500 } },
       onClick: (info) => info.object && setPicked(info.object),
     })
@@ -239,11 +241,11 @@ export default function MapPage() {
         const line = h ? `${h.alert} · ${moneyShort(h.loss)} em risco` : 'Sem produção no mês'
         return {
           html: `<b>${object.wellId}</b><br/>${object.field}<br/>${line}`,
-          style: { background: 'var(--c-surface)', color: 'var(--c-text)', border: '1px solid var(--c-border)', borderRadius: '10px', fontSize: '12px', padding: '8px 10px', boxShadow: '0 8px 24px rgba(0,0,0,.12)' },
+          style: { background: 'var(--ink)', color: 'var(--on-ink)', borderRadius: '14px', fontSize: '12px', lineHeight: '1.5', padding: '9px 13px', boxShadow: '0 12px 28px -8px rgba(0,0,0,.35)' },
         }
       },
     })
-  }, [wells, period, byPeriod, maxLoss, dark, zoom])
+  }, [wells, period, byPeriod, maxLoss, colors, zoom])
 
   useEffect(() => {
     if (!playing || periods.length < 2) return
@@ -309,105 +311,149 @@ export default function MapPage() {
   const meta = data?.meta
   const noLocations = meta && !wells.length
 
-  return (
-    <MainScreenTemplate
-      fit
-      title="Mapa do risco"
-      info="Cada coluna é um poço. A altura é o R$ em risco do mês e a cor é a situação. Dê play para ver o risco se mover nos últimos meses."
-      onRefresh={reload}
-      updatedAt={loadedAt}
-      status={status}
-      error={error}
-      empty={!hasData && <NoDataState />}
-      actions={
-        <>
-          <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = '' }} />
-          <ActionButton icon="upload" onClick={() => fileRef.current?.click()}>Enviar tabela de poços</ActionButton>
-        </>
-      }
-    >
-      {noLocations ? (
-        <EmptyState
-          icon="map"
-          title="Faltam as coordenadas dos poços"
-          description="A produção da ANP não traz latitude e longitude. Exporte a Tabela de Poços Perfurados no painel da ANP e envie o CSV aqui (ou coloque o arquivo em dadosPublicosPocos/)."
-          actions={
-            <>
-              <ActionButton variant="primary" icon="upload" onClick={() => fileRef.current?.click()}>Enviar tabela de poços</ActionButton>
-              <ActionButton icon="external" onClick={() => window.open(ANP_WELLS_URL, '_blank', 'noopener')}>Abrir painel da ANP</ActionButton>
-            </>
-          }
-        />
-      ) : (
-        <>
-          {meta && (
-            <KpiStrip>
-              <Kpi label={period ? `R$ em risco em ${monthShort(period)}` : 'R$ em risco'} value={moneyShort(monthTotals?.loss ?? 0)} tone="danger" icon="trend" info="Soma das colunas do mês no mapa." />
-              <Kpi label="Em Investigar" tone="amber" icon="alert" value={fmt(monthTotals?.investigate ?? 0)} unit="poços" hint="colunas laranja" />
-              <Kpi label="Poços no mapa" tone="blue" icon="pin" value={fmt(wells.length)} info={`${fmt(meta.exact)} na posição exata e ${fmt(meta.approximate)} no centro do campo.${meta.missing > 0 ? ` ${fmt(meta.missing)} ficaram fora porque nem eles nem o campo têm coordenada na ANP.` : ''}`} />
-            </KpiStrip>
-          )}
-          <Split $cols="minmax(0, 1fr) minmax(300px, 340px)">
-            <Card fill padding="sm">
-              <Stage>
-                <div ref={container} style={{ position: 'absolute', inset: 0 }} />
-                <Overlay>
-                  <div className="time">
-                    <button type="button" className="play" aria-label={playing ? 'Pausar' : 'Reproduzir os meses'} onClick={play}><Icon name={playing ? 'pause' : 'play'} size={16} weight="fill" className="" /></button>
-                    <input type="range" min={0} max={Math.max(0, periods.length - 1)} value={current} aria-label="Mês" onChange={(e) => { setPlaying(false); setIndex(Number(e.target.value)) }} />
-                    <span className="month">{period ? monthShort(period) : '—'}</span>
-                  </div>
-                  <div className="legend">
-                    <span><i style={{ background: 'rgb(214 128 28)' }} />Investigar</span>
-                    <span><i style={{ background: 'rgb(23 121 111)' }} />Observar</span>
-                    <span><i style={{ background: 'rgb(150 172 162)' }} />Pode esperar</span>
-                  </div>
-                </Overlay>
-              </Stage>
-            </Card>
+  const immersive = hasData && status === 'ready' && !!meta && !noLocations
+  useGSAP(
+    () => {
+      if (!immersive || prefersReducedMotion() || !stage.current) return
+      const q = gsap.utils.selector(stage)
+      gsap.fromTo(q('.left > *'), { autoAlpha: 0, x: -24 }, { autoAlpha: 1, x: 0, duration: 0.7, stagger: 0.08, ease: 'power3.out', delay: 0.15, clearProps: 'transform' })
+      gsap.fromTo(q('.right'), { autoAlpha: 0, x: 24 }, { autoAlpha: 1, x: 0, duration: 0.7, ease: 'power3.out', delay: 0.25, clearProps: 'transform' })
+      gsap.fromTo(q('.bottom'), { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.7, ease: 'power3.out', delay: 0.35, clearProps: 'transform' })
+    },
+    { dependencies: [immersive], scope: stage },
+  )
+  useGSAP(
+    () => {
+      const el = stage.current?.querySelector('.picked')
+      if (el && !prefersReducedMotion()) gsap.fromTo(el, { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: 0.4, ease: 'power3.out' })
+    },
+    { dependencies: [picked?.wellId], scope: stage },
+  )
 
-            <ScrollColumn>
-              <Card
-                eyebrow="Poço selecionado"
-                title={picked ? picked.wellId : 'Nenhum poço'}
-                subtitle={picked?.field}
-                actions={picked && <Clear type="button" aria-label="Limpar seleção" onClick={() => setPicked(null)}><Icon name="close" size={16} className="" /></Clear>}
-              >
-                {picked ? (
-                  <>
-                    <Picked>
-                      <dt>R$ em risco</dt><dd className="risk">{moneyShort(picked.loss)}</dd>
-                      <dt>Situação</dt><dd>{picked.status}</dd>
-                      <dt>Posição na fila</dt><dd>{picked.rank}º</dd>
-                      <dt>Localização</dt><dd>{picked.placement === 'exact' ? 'exata' : 'centro do campo'}</dd>
-                    </Picked>
-                    <ActionButton variant="primary" icon="queue" onClick={() => { select(picked.wellId); navigate('/fila') }}>Abrir na fila</ActionButton>
-                  </>
-                ) : (
-                  <Hint>Clique numa coluna do mapa ou num poço da lista abaixo.</Hint>
-                )}
-              </Card>
-              <Card title={period ? `Maiores riscos em ${monthShort(period)}` : 'Maiores riscos'} info="Os 10 poços com mais R$ em risco no mês mostrado no mapa. Clique para ir até o poço.">
-                {top.length ? (
-                  <Top>
-                    {top.map(({ w, h }, i) => (
-                      <li key={w.wellId}>
-                        <button type="button" aria-pressed={picked?.wellId === w.wellId} onClick={() => focusWell(w)}>
-                          <span className="n">{i + 1}</span>
-                          <span className="w"><b>{w.wellId}</b><small>{w.field}</small></span>
-                          <span className="v">{moneyShort(h!.loss)}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </Top>
-                ) : (
-                  <Hint>Nenhum poço com R$ em risco neste mês.</Hint>
-                )}
-              </Card>
-            </ScrollColumn>
-          </Split>
-        </>
-      )}
-    </MainScreenTemplate>
+  const plain = (body: ReactNode) => (
+    <Plain>
+      <PageTemplate
+        title="Mapa do risco"
+        subtitle="Cada coluna é um poço: a altura é o R$ em risco do mês e a cor é a situação."
+        onRefresh={reload}
+        updatedAt={loadedAt}
+        status={status}
+        error={error}
+        empty={!hasData && <NoDataState />}
+      >
+        {body}
+      </PageTemplate>
+    </Plain>
+  )
+  const fileInput = <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = '' }} />
+
+  if (!hasData || status !== 'ready' || !meta || noLocations)
+    return plain(
+      <>
+        {fileInput}
+        {noLocations ? (
+          <EmptyState
+            icon="map"
+            title="Faltam as coordenadas dos poços"
+            description="A produção da ANP não traz latitude e longitude. Exporte a Tabela de Poços Perfurados no painel da ANP e envie o CSV aqui (ou coloque o arquivo em dadosPublicosPocos/)."
+            actions={
+              <>
+                <Button variant="solid" icon="upload" onClick={() => fileRef.current?.click()}>Enviar tabela de poços</Button>
+                <Button icon="external" onClick={() => window.open(ANP_WELLS_URL, '_blank', 'noopener')}>Abrir painel da ANP</Button>
+              </>
+            }
+          />
+        ) : (
+          <LoadingState label={res.error ?? 'Montando o mapa…'} />
+        )}
+      </>,
+    )
+
+  return (
+    <Full ref={stage}>
+      {fileInput}
+      <div ref={container} className="gl" />
+
+      <div className="left">
+        <div className="float">
+          <Card
+            eyebrow={`${settings.operator} · ${period ? monthLabel(period) : ''}`}
+            title="Mapa do risco"
+            info="Cada coluna é um poço. A altura é o R$ em risco do mês e a cor é a situação: destaque para Investigar, grafite para Observar, cinza para Pode esperar. Dê play para ver o risco se mover nos últimos meses. Arraste com o botão direito para girar o mapa."
+          >
+            <p className="sub" style={{ margin: '-8px 0 14px', fontSize: 13, color: 'var(--muted)' }}>A altura é o R$ em risco; a cor, a situação.</p>
+            <div className="kpis">
+              <div><small>R$ em risco</small><b>{moneyShort(monthTotals?.loss ?? 0)}</b></div>
+              <div><small>Em Investigar</small><b>{fmt(monthTotals?.investigate ?? 0)}</b></div>
+              <div title={`${fmt(meta.exact)} na posição exata e ${fmt(meta.approximate)} no centro do campo.${meta.missing > 0 ? ` ${fmt(meta.missing)} sem coordenada.` : ''}`}><small>No mapa</small><b>{fmt(wells.length)}</b></div>
+            </div>
+            <div className="actions">
+              <Button size="sm" icon="upload" onClick={() => fileRef.current?.click()}>Enviar tabela de poços</Button>
+              <RefreshButton onRefresh={reload} label="Atualizar" />
+            </div>
+          </Card>
+        </div>
+        {picked && (
+          <div className="float picked">
+            <Card
+              eyebrow="Poço selecionado"
+              title={picked.wellId}
+              subtitle={picked.field}
+              actions={<Button variant="soft" size="sm" icon="close" aria-label="Limpar seleção" onClick={() => setPicked(null)} />}
+            >
+              <Picked>
+                <dt>R$ em risco</dt><dd>{moneyShort(picked.loss)}</dd>
+                <dt>Situação</dt><dd><StatusTag status={picked.status} /></dd>
+                <dt>Posição na fila</dt><dd>{picked.rank}º</dd>
+                <dt>Localização</dt><dd>{picked.placement === 'exact' ? 'exata' : 'centro do campo'}</dd>
+              </Picked>
+              <Button variant="solid" block trailing="arrowUpRight" onClick={() => { select(picked.wellId); navigate('/fila') }}>Abrir na fila</Button>
+            </Card>
+          </div>
+        )}
+      </div>
+
+      <div className="right float">
+        <Card
+          maxBodyHeight={9999}
+          title={period ? `Maiores riscos em ${monthShort(period)}` : 'Maiores riscos'}
+          info="Os 10 poços com mais R$ em risco no mês mostrado no mapa. Clique para ir até o poço."
+        >
+          {top.length ? (
+            <ListRows>
+              {top.map(({ w, h }, i) => {
+                const on = picked?.wellId === w.wellId
+                return (
+                  <ListRow
+                    key={w.wellId}
+                    leading={<Rank style={on ? { background: 'var(--ink)', color: 'var(--on-ink)' } : undefined}>{i + 1}</Rank>}
+                    title={w.wellId}
+                    subtitle={w.field}
+                    value={moneyShort(h!.loss)}
+                    active={on}
+                    onClick={() => focusWell(w)}
+                  />
+                )
+              })}
+            </ListRows>
+          ) : (
+            <Hint>Nenhum poço com R$ em risco neste mês.</Hint>
+          )}
+        </Card>
+      </div>
+
+      <div className="bottom">
+        <Overlay>
+          <div className="time">
+            <Button variant="solid" icon={playing ? 'pause' : 'play'} aria-label={playing ? 'Pausar' : 'Reproduzir os meses'} onClick={play} />
+            <input type="range" min={0} max={Math.max(0, periods.length - 1)} value={current} aria-label="Mês" onChange={(e) => { setPlaying(false); setIndex(Number(e.target.value)) }} />
+            <span className="month">{period ? monthShort(period) : '—'}</span>
+          </div>
+          <div className="legend">
+            <Legend items={[{ kind: 'accentDot', label: 'Investigar' }, { kind: 'dot', label: 'Observar' }, { kind: 'faded', label: 'Pode esperar' }]} />
+          </div>
+        </Overlay>
+      </div>
+    </Full>
   )
 }

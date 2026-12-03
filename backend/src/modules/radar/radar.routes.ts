@@ -32,6 +32,10 @@ export function radarRoutes(db: Database, radar: RadarService, map: ReturnType<t
     res.json(radar.well(wellId))
   })
 
+  router.get('/trend', (req, res) => {
+    res.json(map.trend(parseInput(queueScopeSchema, req.query)))
+  })
+
   router.get('/map', (req, res) => {
     res.json(map.map(parseInput(queueScopeSchema, req.query)))
   })

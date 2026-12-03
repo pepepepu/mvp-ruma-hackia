@@ -49,6 +49,16 @@ import {
   SparkleIcon,
   GaugeIcon,
   CubeIcon,
+  GearSixIcon,
+  ArrowClockwiseIcon,
+  ArrowUpRightIcon,
+  CaretUpIcon,
+  PlusIcon,
+  CheckIcon,
+  PaletteIcon,
+  ArrowRightIcon,
+  ChartLineDownIcon,
+  CrosshairIcon,
   type IconWeight,
 } from '@phosphor-icons/react'
 
@@ -103,11 +113,21 @@ const icons = {
   radar: SparkleIcon,
   gauge: GaugeIcon,
   cube: CubeIcon,
+  gear: GearSixIcon,
+  refresh: ArrowClockwiseIcon,
+  arrowUpRight: ArrowUpRightIcon,
+  arrowRight: ArrowRightIcon,
+  caretUp: CaretUpIcon,
+  plus: PlusIcon,
+  tick: CheckIcon,
+  palette: PaletteIcon,
+  decline: ChartLineDownIcon,
+  target: CrosshairIcon,
 } as const
 
 export type IconName = keyof typeof icons
 
-export function Icon({ name, size = 18, weight = 'regular', className = 'icon' }: { name: IconName; size?: number; weight?: IconWeight; className?: string }) {
+export function Icon({ name, size = 18, weight = 'regular', className }: { name: IconName; size?: number; weight?: IconWeight; className?: string }) {
   const C = icons[name]
   return <C className={className} size={size} weight={weight} aria-hidden="true" />
 }

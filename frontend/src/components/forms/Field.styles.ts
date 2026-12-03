@@ -1,15 +1,16 @@
 import styled, { css } from 'styled-components'
-import { theme as t } from '../../theme/tokens'
+import { t } from '../../theme/tokens'
 
 export const FieldRoot = styled.label`
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  .label { font-size: 13px; font-weight: 600; color: ${t.color.textStrong}; }
-  .hint { font-size: 12px; color: ${t.color.muted}; }
-  .error { font-size: 12px; color: ${t.color.danger}; }
+  .label { font-size: 13px; font-weight: 600; color: ${t.c.text}; }
+  .hint { font-size: 12px; color: ${t.c.muted}; }
+  .error { font-size: 12px; font-weight: 600; color: ${t.c.danger}; }
 `
+/** Campo em pill: fundo afundado, sem borda; no foco ganha o branco do card e um anel discreto. */
 export const ControlWrap = styled.span<{ $icon: boolean; $invalid: boolean; $trailing?: boolean }>`
   position: relative;
   display: flex;
@@ -20,29 +21,34 @@ export const ControlWrap = styled.span<{ $icon: boolean; $invalid: boolean; $tra
     transform: translateY(-50%);
     display: grid;
     place-items: center;
-    color: ${t.color.subtle};
+    color: ${t.c.muted};
     pointer-events: none;
     transition: color 0.2s ease;
   }
-  > .lead { left: 14px; }
-  > .trail { right: 14px; }
+  > .lead { left: 16px; }
+  > .trail { right: 16px; }
   input, select, .control {
     width: 100%;
-    height: ${t.control.height};
-    padding: 0 ${(p) => (p.$trailing ? '40px' : '14px')} 0 ${(p) => (p.$icon ? '42px' : '14px')};
-    border-radius: ${t.radius.sm};
-    border: 1px solid ${(p) => (p.$invalid ? t.color.danger : t.color.border)};
-    /* Fundo tingido: o campo se destaca do card branco. */
-    background: ${t.color.tint};
-    color: ${t.color.text};
-    font: 14px ${t.font};
+    height: ${t.control.md};
+    padding: 0 ${(p) => (p.$trailing ? '42px' : '18px')} 0 ${(p) => (p.$icon ? '44px' : '18px')};
+    border: 0;
+    border-radius: ${t.radius.pill};
+    background: ${t.c.sunken};
+    color: ${t.c.text};
+    font-size: 13.5px;
+    font-weight: 500;
     appearance: none;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-    &::placeholder { color: ${t.color.subtle}; }
-    &:hover { border-color: ${t.color.primaryBorder}; }
-    &:focus, &[aria-expanded='true'] { outline: none; background: ${t.color.surface}; border-color: ${t.color.primary}; box-shadow: 0 0 0 4px color-mix(in srgb, ${t.color.primary} 16%, transparent); }
-    ${(p) => p.$invalid && css`&:focus { box-shadow: 0 0 0 4px color-mix(in srgb, ${t.color.danger} 16%, transparent); }`}
+    box-shadow: inset 0 0 0 1px ${(p) => (p.$invalid ? t.c.danger : 'transparent')};
+    transition: background 0.2s ease, box-shadow 0.2s ease;
+    &::placeholder { color: ${t.c.muted}; font-weight: 400; }
+    &::-webkit-search-cancel-button { display: none; }
+    &:hover { background: ${t.c.sunkenStrong}; }
+    &:focus, &[aria-expanded='true'] {
+      outline: none;
+      background: ${t.c.surface};
+      box-shadow: inset 0 0 0 1px ${(p) => (p.$invalid ? t.c.danger : t.c.line)}, 0 0 0 4px ${t.c.sunken};
+    }
+    ${(p) => p.$invalid && css`&:focus { box-shadow: inset 0 0 0 1px ${t.c.danger}, 0 0 0 4px color-mix(in srgb, ${t.c.danger} 14%, transparent); }`}
   }
-  &:focus-within > .lead { color: ${t.color.primary}; }
-  input[type='month']::-webkit-calendar-picker-indicator { opacity: 0.6; cursor: pointer; }
+  &:focus-within > .lead { color: ${t.c.text}; }
 `

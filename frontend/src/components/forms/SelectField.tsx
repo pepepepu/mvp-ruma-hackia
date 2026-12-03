@@ -1,9 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import styled from 'styled-components'
-import { theme as t } from '../../theme/tokens'
+import { gsap, prefersReducedMotion } from '../../motion'
+import { t } from '../../theme/tokens'
 import { Icon, type IconName } from '../Icon'
-import { gsap, prefersReducedMotion } from '../screen/motion'
 import { ControlWrap, FieldRoot } from './Field.styles'
 
 export interface SelectOption {
@@ -45,41 +45,41 @@ const Menu = styled.div`
   display: flex;
   flex-direction: column;
   padding: 6px;
-  border-radius: ${t.radius.md};
-  background: ${t.color.surface};
-  border: 1px solid ${t.color.border};
-  box-shadow: ${t.shadow.raised};
+  border-radius: 20px;
+  background: ${t.c.surface};
+  box-shadow: ${t.shadow.raised}, inset 0 0 0 1px ${t.c.lineSoft};
   transform-origin: top center;
   .search {
     margin: 0 0 6px;
-    padding: 0 12px;
-    height: 36px;
-    border-radius: ${t.radius.sm};
-    border: 1px solid ${t.color.border};
-    background: ${t.color.tint};
-    color: ${t.color.text};
-    font: 13.5px ${t.font};
-    &:focus { outline: none; border-color: ${t.color.primary}; background: ${t.color.surface}; }
+    padding: 0 14px;
+    height: 38px;
+    border: 0;
+    border-radius: ${t.radius.pill};
+    background: ${t.c.sunken};
+    color: ${t.c.text};
+    font-size: 13.5px;
+    &:focus { outline: none; box-shadow: inset 0 0 0 1px ${t.c.line}; background: ${t.c.surface}; }
   }
-  ul { margin: 0; padding: 0; list-style: none; overflow-y: auto; max-height: 280px; outline: none; scrollbar-width: thin; scrollbar-color: ${t.color.border} transparent; }
+  ul { margin: 0; padding: 0; list-style: none; overflow-y: auto; max-height: 300px; outline: none; }
   li {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 9px 10px;
-    border-radius: 8px;
+    padding: 10px 12px;
+    border-radius: 14px;
     font-size: 13.5px;
-    color: ${t.color.text};
+    font-weight: 500;
+    color: ${t.c.text2};
     cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  li[data-active='true'] { background: ${t.color.tint}; }
-  li[aria-selected='true'] { color: ${t.color.primaryText}; font-weight: 600; }
-  li svg { flex: none; color: ${t.color.primary}; }
-  .empty { padding: 10px; font-size: 13px; color: ${t.color.muted}; }
+  li[data-active='true'] { background: ${t.c.sunken}; color: ${t.c.text}; }
+  li[aria-selected='true'] { color: ${t.c.text}; font-weight: 700; }
+  li svg { flex: none; }
+  .empty { padding: 10px; font-size: 13px; color: ${t.c.muted}; }
 `
 
 /** Select com dropdown próprio (sem o menu do sistema), com teclado e busca para listas longas. */
@@ -104,7 +104,7 @@ export function SelectField({ label, icon, options, value, onChange, hint, class
   const place = () => {
     const r = trigger.current?.getBoundingClientRect()
     if (!r) return
-    const width = Math.max(r.width, 220)
+    const width = Math.max(r.width, 240)
     const up = r.bottom + 320 > innerHeight && r.top > 320
     setRect({ ...(up ? { bottom: innerHeight - r.top + 6 } : { top: r.bottom + 6 }), left: Math.max(8, Math.min(r.left, innerWidth - width - 8)), width, up })
   }
@@ -128,7 +128,7 @@ export function SelectField({ label, icon, options, value, onChange, hint, class
   // Entrada do menu: fade + leve escala, no mesmo ritmo do resto da aplicação.
   useLayoutEffect(() => {
     if (!open || !menu.current) return
-    if (!prefersReducedMotion()) gsap.fromTo(menu.current, { opacity: 0, y: rect?.up ? 4 : -4, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.18, ease: 'power2.out' })
+    if (!prefersReducedMotion()) gsap.fromTo(menu.current, { opacity: 0, y: rect?.up ? 6 : -6, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.24, ease: 'power3.out' })
     if (searchable) menu.current.querySelector('input')?.focus()
     else list.current?.focus()
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -171,7 +171,7 @@ export function SelectField({ label, icon, options, value, onChange, hint, class
 
   const control = (
     <ControlWrap $icon={!!icon} $invalid={false} $trailing>
-      {icon && <span className="lead"><Icon name={icon} size={18} className="" /></span>}
+      {icon && <span className="lead"><Icon name={icon} size={17} /></span>}
       <Trigger
         ref={trigger}
         id={id}
@@ -187,7 +187,7 @@ export function SelectField({ label, icon, options, value, onChange, hint, class
       >
         <span className="text">{current?.label ?? 'Selecione'}</span>
       </Trigger>
-      <Trail className="trail" $open={open}><Icon name="caretDown" size={14} weight="bold" className="" /></Trail>
+      <Trail className="trail" $open={open}><Icon name="caretDown" size={13} weight="bold" /></Trail>
     </ControlWrap>
   )
 
@@ -196,6 +196,7 @@ export function SelectField({ label, icon, options, value, onChange, hint, class
     createPortal(
       <Menu
         ref={menu}
+        data-portal-menu
         onKeyDown={onMenuKey}
         style={{ top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width, transformOrigin: rect.up ? 'bottom center' : undefined }}
       >
@@ -216,7 +217,7 @@ export function SelectField({ label, icon, options, value, onChange, hint, class
               title={o.label}
             >
               <span>{o.label}</span>
-              {o.value === value && <Icon name="check" size={15} className="" />}
+              {o.value === value && <Icon name="tick" size={15} weight="bold" />}
             </li>
           ))}
         </ul>

@@ -3,92 +3,77 @@ import styled from 'styled-components'
 import { simulateParameters } from '../api/ruma'
 import type { ParameterDefinition, ParameterKey, ParametersState, ParameterValues, QueueImpact } from '../api/types'
 import { useApiData, useDebounced } from '../api/useApiData'
-import { Badge } from '../components/Badge'
-import { Card, CardMessage } from '../components/cards'
 import { ControlWrap } from '../components/forms/Field.styles'
-import { Icon, type IconName } from '../components/Icon'
-import { ActionButton, LoadingState, MainScreenTemplate, ScrollColumn, Split } from '../components/screen'
-import { gsap, prefersReducedMotion, useGSAP } from '../components/screen/motion'
+import type { IconName } from '../components/Icon'
+import { Bento, LoadingState, PageTemplate, Stack } from '../components/screen'
+import { Button, Card, CardMessage, Segmented, StatusTag, Tag } from '../components/ui'
+import { gsap, prefersReducedMotion, useGSAP } from '../motion'
 import { useToast } from '../components/toast'
 import { fmt, monthLabel, moneyShort } from '../domain/format'
 import { formatParam, UNIT_SUFFIX } from '../domain/parameters'
 import type { AlertState } from '../domain/types'
 import { useRuma } from '../state/useRuma'
-import { MOBILE, theme as t } from '../theme/tokens'
+import { MOBILE, numeric, t } from '../theme/tokens'
 
 type Edits = Partial<Record<ParameterKey, string>>
 
-/** Menu de seções, como numa tela de preferências. */
-const Nav = styled.nav`
-  display: grid;
-  align-self: start;
-  gap: 4px;
-  padding: 8px;
-  border: 1px solid ${t.color.border};
-  border-radius: ${t.radius.lg};
-  button { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none; text-align: left; font-size: 13.5px; font-weight: 600; color: ${t.color.muted}; cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
-  button:hover { background: ${t.color.tint}; color: ${t.color.text}; }
-  button[aria-current='true'] { background: ${t.color.primarySoft}; color: ${t.color.primaryText}; }
-  .count { min-width: 20px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; text-align: center; background: ${t.color.primary}; color: #fff; }
-  @media (max-width: 960px) { display: flex; overflow-x: auto; button { width: auto; white-space: nowrap; } }
-`
-/** Lista de preferências: rola por dentro do card. */
+/** Lista de preferências. */
 const Rows = styled.div`
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0 24px 8px;
-  scrollbar-width: thin;
-  scrollbar-color: ${t.color.border} transparent;
-  ${MOBILE} { padding-inline: 16px; }
+  padding: 0 var(--pad) 8px;
 `
 /** Uma preferência: nome e explicação à esquerda, campo e padrão à direita. */
 const Row = styled.div<{ $changed: boolean }>`
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 190px;
-  gap: 8px 28px;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 10px 28px;
   align-items: start;
-  padding: 18px 0;
-  & + & { border-top: 1px solid ${t.color.borderSoft}; }
-  .name { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; color: ${t.color.text}; }
-  .name em { font-style: normal; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: ${t.color.primarySoft}; color: ${t.color.primaryText}; }
-  .desc { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: ${t.color.muted}; }
-  .control { display: grid; gap: 6px; }
+  padding: 20px 0;
+  & + & { border-top: 1px solid ${t.c.lineSoft}; }
+  .name { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; color: ${t.c.text}; }
+  .desc { margin: 5px 0 0; font-size: 13px; line-height: 1.5; color: ${t.c.muted}; }
+  .control { display: grid; gap: 7px; }
   .control .trail { font-size: 12.5px; font-weight: 600; }
-  .control input { font-variant-numeric: tabular-nums; }
-  ${(p) => p.$changed && `.control input { border-color: ${t.color.primary}; }`}
-  .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: ${t.color.subtle}; }
-  .meta button { padding: 0; border: 0; background: none; color: ${t.color.primaryText}; font: inherit; font-weight: 600; cursor: pointer; }
-  .error { font-size: 12px; font-weight: 600; color: ${t.color.danger}; }
+  .control input { ${numeric} }
+  ${(p) => p.$changed && `.control input { box-shadow: inset 0 0 0 1.5px ${t.c.ink}; }`}
+  .meta { display: flex; justify-content: space-between; gap: 8px; padding: 0 6px; font-size: 11.5px; color: ${t.c.subtle}; }
+  .meta button { padding: 0; border: 0; background: none; color: ${t.c.text}; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .error { padding: 0 6px; font-size: 12px; font-weight: 600; color: ${t.c.danger}; }
   ${MOBILE} { grid-template-columns: 1fr; }
 `
 const Impact = styled.table`
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
-  th { text-align: right; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: ${t.color.muted}; padding: 0 0 8px 10px; white-space: nowrap; }
+  font-size: 13px;
+  th { text-align: right; font-size: 12px; font-weight: 500; color: ${t.c.muted}; padding: 0 0 10px 10px; white-space: nowrap; }
   th:first-child { text-align: left; padding-left: 0; }
-  td { padding: 9px 0 9px 10px; border-top: 1px solid ${t.color.borderSoft}; text-align: right; font-variant-numeric: tabular-nums; }
+  td { padding: 11px 0 11px 10px; border-top: 1px solid ${t.c.lineSoft}; text-align: right; ${numeric} }
   td:first-child { text-align: left; padding-left: 0; }
-  .up { color: ${t.color.amber}; font-weight: 700; }
-  .down { color: ${t.color.primaryText}; font-weight: 700; }
-  .same { color: ${t.color.subtle}; }
+  td b { font-weight: 600; }
+  .up { color: ${t.c.accentText}; font-weight: 600; }
+  .down { color: ${t.c.text}; font-weight: 600; }
+  .same { color: ${t.c.subtle}; }
 `
 const Changes = styled.ul`
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 6px;
-  font-size: 12.5px;
-  li { display: flex; justify-content: space-between; gap: 10px; color: ${t.color.muted}; }
-  li b { color: ${t.color.text}; font-weight: 600; white-space: nowrap; }
+  gap: 10px;
+  font-size: 13px;
+  li { display: flex; justify-content: space-between; gap: 10px; color: ${t.c.muted}; }
+  li b { color: ${t.c.text}; font-weight: 600; white-space: nowrap; ${numeric} }
+`
+const Sections = styled.div`
+  position: sticky;
+  top: 96px;
+  align-self: start;
+  @media (max-width: 1080px) { position: static; > div { flex-direction: row; overflow-x: auto; border-radius: ${t.radius.pill}; } }
 `
 const Note = styled.p`
   margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: ${t.color.muted};
+  font-size: 13px;
+  line-height: 1.55;
+  color: ${t.c.muted};
 `
 
 type SectionId = 'triage' | 'value' | 'calculation' | 'display'
@@ -140,7 +125,7 @@ function ParamField({ def, raw, saved, error, onChange, onDefault }: {
       <div>
         <label className="name" htmlFor={id}>
           {def.label}
-          {changed && <em>alterado</em>}
+          {changed && <Tag tone="ink">alterado</Tag>}
         </label>
         <p className="desc">{def.description}</p>
       </div>
@@ -184,7 +169,7 @@ function ImpactTable({ current, preview }: { current: QueueImpact; preview: Queu
       <tbody>
         {rows.map((s) => (
           <tr key={s}>
-            <td><Badge status={s} /></td>
+            <td><StatusTag status={s} /></td>
             <td>{fmt(current.byAlert[s])}</td>
             <td><b>{fmt(preview.byAlert[s])}</b></td>
             <td><Delta now={current.byAlert[s]} next={preview.byAlert[s]} /></td>
@@ -280,7 +265,6 @@ function ParametersForm({ state }: { state: ParametersState }) {
   // Troca de seção: as linhas entram com um fade curto e a lista volta ao topo.
   useGSAP(
     () => {
-      rows.current?.scrollTo({ top: 0 })
       if (prefersReducedMotion() || !rows.current) return
       const items = rows.current.querySelectorAll('[data-row]')
       if (items.length) gsap.fromTo(items, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.3, ease: 'power2.out', stagger: 0.03, overwrite: true, clearProps: 'transform' })
@@ -289,8 +273,8 @@ function ParametersForm({ state }: { state: ParametersState }) {
   )
 
   return (
-    <MainScreenTemplate
-      fit
+    <PageTemplate
+      eyebrow="Configuração"
       title="Parâmetros da fila"
       subtitle={
         customizedCount
@@ -299,34 +283,36 @@ function ParametersForm({ state }: { state: ParametersState }) {
       }
       actions={
         <>
-          <ActionButton variant="ghost" icon="undo" onClick={restoreDefaults}>Restaurar padrões</ActionButton>
-          {changedKeys.length > 0 && <ActionButton icon="close" onClick={() => { setEdits({}); setServerErrors({}) }}>Descartar</ActionButton>}
-          <ActionButton variant="primary" icon="check" disabled={saving || invalid || !changedKeys.length} onClick={save}>
+          <Button variant="ghost" icon="undo" onClick={restoreDefaults}>Restaurar padrões</Button>
+          {changedKeys.length > 0 && <Button icon="close" onClick={() => { setEdits({}); setServerErrors({}) }}>Descartar</Button>}
+          <Button variant="solid" icon="check" disabled={saving || invalid || !changedKeys.length} onClick={save}>
             {saving ? 'Salvando…' : changedKeys.length ? `Salvar ${changedKeys.length} ${changedKeys.length === 1 ? 'alteração' : 'alterações'}` : 'Salvar'}
-          </ActionButton>
+          </Button>
         </>
       }
     >
-      <Split $cols="196px minmax(0, 1fr) minmax(340px, 380px)">
-        <Nav aria-label="Seções dos parâmetros" data-reveal>
-            {SECTIONS.map((x) => {
-              const n = changedKeys.filter((k) => x.match(defs.find((d) => d.key === k)!)).length
-              return (
-                <button key={x.id} type="button" aria-current={section === x.id} onClick={() => setSection(x.id)}>
-                  <Icon name={x.icon} size={17} className="" />
-                  <span>{x.title}</span>
-                  {n > 0 && <span className="count" title={`${n} não salvo(s)`}>{n}</span>}
-                </button>
-              )
-            })}
-          </Nav>
+      <Bento $cols="210px minmax(0, 1fr) minmax(340px, 380px)">
+        <Sections data-reveal>
+          <Segmented
+            vertical
+            aria-label="Seções dos parâmetros"
+            value={section}
+            onChange={setSection}
+            items={SECTIONS.map((x) => ({
+              value: x.id,
+              label: x.title,
+              icon: x.icon,
+              count: changedKeys.filter((k) => x.match(defs.find((d) => d.key === k)!)).length,
+            }))}
+          />
+        </Sections>
 
-        <Card fill padding="none" title={active.title} subtitle={active.subtitle}>
+        <Card padding="none" maxBodyHeight={640} title={active.title} subtitle={active.subtitle} actions={<Tag tone="soft">{defs.filter(active.match).length} itens</Tag>}>
           <Rows ref={rows}>{defs.filter(active.match).map(field)}</Rows>
         </Card>
 
-        <ScrollColumn>
-          <Card title="Impacto na fila" subtitle={settings.operator ? `${settings.operator}${settings.field ? ' · ' + settings.field : ''}${period ? ' · ' + monthLabel(period) : ''}` : undefined}>
+        <Stack>
+          <Card icon="gauge" title="Impacto na fila" subtitle={settings.operator ? `${settings.operator}${settings.field ? ' · ' + settings.field : ''}${period ? ' · ' + monthLabel(period) : ''}` : undefined}>
             {!settings.operator ? (
               <Note>Importe dados em Dados e fontes para ver o impacto das alterações na fila.</Note>
             ) : !changedKeys.length ? (
@@ -347,7 +333,7 @@ function ParametersForm({ state }: { state: ParametersState }) {
           </Card>
 
           {changedKeys.length > 0 && (
-            <Card title="Alterações não salvas">
+            <Card tone="sunken" title="Alterações não salvas">
               <Changes>
                 {changedKeys.map((k) => {
                   const def = defs.find((d) => d.key === k)!
@@ -362,9 +348,9 @@ function ParametersForm({ state }: { state: ParametersState }) {
               <Note style={{ marginTop: 12 }}>Ao salvar, a mudança vale na hora para toda a equipe: a fila, as perdas e os relatórios são recalculados.</Note>
             </Card>
           )}
-        </ScrollColumn>
-      </Split>
-    </MainScreenTemplate>
+        </Stack>
+      </Bento>
+    </PageTemplate>
   )
 }
 
@@ -372,9 +358,9 @@ export function ParametersPage() {
   const { parameters, status, error, reload } = useRuma()
   if (!parameters)
     return (
-      <MainScreenTemplate title="Parâmetros da fila" status={status === 'error' ? 'error' : 'loading'} error={error} onRefresh={reload}>
+      <PageTemplate title="Parâmetros da fila" status={status === 'error' ? 'error' : 'loading'} error={error} onRefresh={reload}>
         <LoadingState />
-      </MainScreenTemplate>
+      </PageTemplate>
     )
   return <ParametersForm state={parameters} />
 }

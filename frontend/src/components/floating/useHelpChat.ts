@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { findTopic, HELP_TOPICS, STARTER_TOPICS, topicById, type HelpTopic } from '../../domain/help'
-import { prefersReducedMotion } from '../screen/motion'
+import { prefersReducedMotion } from '../../motion'
 
 export interface ChatMessage {
   id: number
