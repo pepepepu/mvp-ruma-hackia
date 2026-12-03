@@ -1,6 +1,6 @@
 export { FloatingDock, type DockPanel } from './FloatingDock'
 export { FloatingPanel, type FloatingPanelProps } from './FloatingPanel'
-export { Fab, type FabProps } from './Fab'
 export { MethodologyPanel } from './MethodologyPanel'
 export { HelpChat, type HelpChatProps } from './HelpChat'
+export { HelpFab } from './HelpFab'
 export { useHelpChat, type ChatMessage, type HelpChatState } from './useHelpChat'

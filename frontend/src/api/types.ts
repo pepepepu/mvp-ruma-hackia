@@ -289,16 +289,20 @@ export interface ParameterValues {
   uptimeBarLow: number
   fieldHealthyLow: number
   variationGap: number
+  idleMonths: number
+  idleRadiusKm: number
+  idleDepthBand: number
+  idleRegistryDiscount: number
 }
 
 export type ParameterKey = keyof ParameterValues
-export type ParameterUnit = 'percent' | 'points' | 'brl_per_bbl' | 'days' | 'times' | 'wells' | 'months' | 'factor' | 'text'
+export type ParameterUnit = 'percent' | 'points' | 'brl_per_bbl' | 'days' | 'times' | 'wells' | 'months' | 'factor' | 'km' | 'text'
 
 interface BaseParameterDefinition {
   key: ParameterKey
   label: string
   description: string
-  group: 'triage' | 'value' | 'advanced'
+  group: 'triage' | 'value' | 'advanced' | 'idle'
   section?: 'calculation' | 'display'
   unit: ParameterUnit
 }
@@ -418,4 +422,130 @@ export interface MapResponse {
     center: { latitude: number; longitude: number } | null
   }
   data: MapWell[]
+}
+
+// ── Poços parados (GET /api/v1/idle…) ────────────────────────────────────────
+
+export type IdleLayer = 'history' | 'registry'
+export type IdleConfidence = 'alta' | 'média' | 'baixa'
+export type IdleDecisionStatus = 'Avaliar reativação' | 'Reativação proposta' | 'Descartado'
+
+export interface IdleDecision {
+  wellId: string
+  status: IdleDecisionStatus
+  note: string
+  period: string | null
+  decidedAt: string
+}
+
+export interface IdleItem {
+  rank: number
+  wellId: string
+  layer: IdleLayer
+  operator: string
+  field: string
+  basin: string
+  state: string
+  situation: string | null
+  registered: boolean
+  lastPeriod: string | null
+  monthsIdle: number | null
+  preRate: number | null
+  preBsw: number | null
+  low: number
+  probable: number
+  high: number
+  revenueLow: number
+  revenueYear: number
+  revenueHigh: number
+  confidence: IdleConfidence
+  confidenceReasons: string[]
+  peers: number
+  sameFormationPeers: number
+  peerMedianRate: number | null
+  score: number
+  inQueue: boolean
+  decision: IdleDecision | null
+}
+
+export interface IdleNeighbor {
+  wellId: string
+  operator: string
+  field: string
+  latitude: number | null
+  longitude: number | null
+  distanceKm: number | null
+  sameField: boolean
+  sameFormation: boolean
+  depth: number | null
+  formation: string
+  rate: number | null
+  petroleum: number
+}
+
+export interface IdleSignal {
+  kind: 'water' | 'downtime' | 'decline' | 'collective' | 'short'
+  text: string
+}
+
+export interface IdleDetail extends IdleItem {
+  latitude: number | null
+  longitude: number | null
+  depth: number | null
+  formation: string
+  category: string
+  reclassification: string
+  factor: number | null
+  method: 'model' | 'baseline' | 'neighbors'
+  signals: IdleSignal[]
+  drivers: { key: string; label: string; weight: number }[]
+  neighbors: IdleNeighbor[]
+  series: { period: string; petroleum: number; water: number; uptime: number; rate: number | null }[]
+}
+
+export interface IdleEvaluation {
+  samples: number
+  trainSamples: number
+  testSamples: number
+  testedOn: string[]
+  modelError: number | null
+  baselineError: number | null
+  usesModel: boolean
+  baselineFactor: number
+  bandLow: number
+  bandHigh: number
+  coverage: number | null
+  ready: boolean
+  /** Fração do tempo operando (média dos poços produzindo) usada na receita por ano. */
+  uptime: number
+}
+
+export interface IdleLayerTotals {
+  wells: number
+  probable: number
+  revenueYear: number
+}
+
+export interface IdlePage {
+  data: IdleItem[]
+  meta: {
+    operator: string
+    field: string
+    basin: string
+    period: string | null
+    layer: IdleLayer
+    totals: Record<IdleLayer, IdleLayerTotals>
+    counts: Record<IdleConfidence, number>
+    evaluation: IdleEvaluation | null
+    page: number
+    pageSize: number
+    total: number
+    totalPages: number
+  }
+}
+
+export interface IdleAreas {
+  period: string | null
+  fields: { field: string; basin: string; history: number; registry: number; revenueYear: number }[]
+  basins: { basin: string; history: number; registry: number; revenueYear: number }[]
 }

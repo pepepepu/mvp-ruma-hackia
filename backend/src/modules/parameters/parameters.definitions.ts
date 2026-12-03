@@ -7,9 +7,9 @@
  * Os padrões são os valores recomendados; o banco guarda só o que difere deles.
  */
 
-export type ParamGroup = 'triage' | 'value' | 'advanced'
+export type ParamGroup = 'triage' | 'value' | 'advanced' | 'idle'
 export type ParamSection = 'calculation' | 'display'
-export type ParamUnit = 'percent' | 'points' | 'brl_per_bbl' | 'days' | 'times' | 'wells' | 'months' | 'factor' | 'text'
+export type ParamUnit = 'percent' | 'points' | 'brl_per_bbl' | 'days' | 'times' | 'wells' | 'months' | 'factor' | 'km' | 'text'
 
 interface BaseDefinition {
   key: string
@@ -365,6 +365,57 @@ export const PARAM_DEFINITIONS = [
     min: 0.1,
     max: 50,
     step: 0.1,
+  },
+
+  // 4. Poços parados (não mudam a fila de investigação)
+  {
+    key: 'idleMonths',
+    label: 'Meses sem produzir para contar como parado',
+    description: 'Poço que já produziu e está há pelo menos este tanto de meses seguidos sem petróleo entra em Poços parados. Um mês só costuma ser intervenção rápida.',
+    group: 'idle',
+    unit: 'months',
+    type: 'number',
+    default: 2,
+    min: 1,
+    max: 11,
+    step: 1,
+    integer: true,
+  },
+  {
+    key: 'idleRadiusKm',
+    label: 'Raio do vizinho',
+    description: 'Vizinho de um poço parado está no mesmo campo ou a até esta distância dele, e produziu no último mês do banco.',
+    group: 'idle',
+    unit: 'km',
+    type: 'number',
+    default: 3,
+    min: 0.5,
+    max: 10,
+    step: 0.5,
+  },
+  {
+    key: 'idleDepthBand',
+    label: 'Faixa de profundidade do vizinho',
+    description: 'Vizinho tem profundidade até este percentual acima ou abaixo da do poço parado. Sem profundidade de um dos dois, o filtro não se aplica.',
+    group: 'idle',
+    unit: 'percent',
+    type: 'number',
+    default: 30,
+    min: 5,
+    max: 100,
+    step: 5,
+  },
+  {
+    key: 'idleRegistryDiscount',
+    label: 'Desconto da estimativa sem histórico',
+    description: 'Poço fechado na Tabela de Poços da ANP e sem produção no banco: a estimativa é a vazão dos vizinhos (25% a 75%) com este desconto, porque não sabemos quanto ele produzia.',
+    group: 'idle',
+    unit: 'percent',
+    type: 'number',
+    default: 50,
+    min: 0,
+    max: 90,
+    step: 5,
   },
 
   // 3. Avançado: telas

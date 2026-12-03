@@ -25,3 +25,7 @@ export const monthShort = (period: string) =>
 export const daysIn = (period: string) => new Date(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0).getDate()
 
 export const fileSize = (b: number) => (b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${fmt(b / 1024, 1)} KB` : `${fmt(b / 1024 ** 2, 1)} MB`)
+
+/** Só o mês abreviado ("out"), para eixos de gráfico. */
+export const monthTiny = (period: string) =>
+  new Date(period + '-15T12:00:00').toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')

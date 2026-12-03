@@ -5,15 +5,15 @@ import { errorMessage } from '../api/client'
 import { deletePeriod, getPeriods, uploadImport } from '../api/ruma'
 import type { ImportResult } from '../api/types'
 import { useApiData } from '../api/useApiData'
-import { Card, CardMessage } from '../components/cards'
 import { FileDropzone, SelectField } from '../components/forms'
 import { Icon } from '../components/Icon'
-import { ActionButton, MainScreenTemplate, ScrollColumn, Split } from '../components/screen'
+import { Bento, PageTemplate, Stack } from '../components/screen'
 import { useToast } from '../components/toast'
+import { Button, Card, CardMessage } from '../components/ui'
 import { ANP_CDP_URL, decodeFile, parseAnpCSV, type ParsedFile } from '../domain/anp'
 import { fileSize, fmt, monthLabel, monthShort, monthTitle } from '../domain/format'
 import { useRuma } from '../state/useRuma'
-import { MOBILE, theme as t } from '../theme/tokens'
+import { MOBILE, t } from '../theme/tokens'
 
 type Picked = { file: File; parsed?: ParsedFile; error?: string }
 
@@ -26,16 +26,18 @@ const Months = styled.ol`
   padding: 0;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 10px;
-  li { position: relative; padding: 12px 12px 12px 14px; border-radius: 12px; border: 1px solid ${t.color.borderSoft}; background: ${t.color.surfaceAlt}; }
-  li.latest { border-color: color-mix(in srgb, ${t.color.primary} 50%, transparent); background: ${t.color.primarySoft}; }
-  strong { display: block; padding-right: 26px; font-size: 15px; color: ${t.color.text}; }
-  small { display: block; margin-top: 2px; font-size: 11.5px; color: ${t.color.muted}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tag { display: inline-block; margin-top: 6px; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: ${t.color.primary}; color: #fff; }
-  button { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 8px; border: 0; background: transparent; color: ${t.color.subtle}; }
-  button:hover { color: ${t.color.danger}; background: ${t.color.dangerSoft}; }
-  button:disabled { opacity: 0.4; }
+  li { position: relative; padding: 14px 14px 14px 16px; border-radius: ${t.radius.inner}; background: ${t.c.sunken}; }
+  li.latest { background: ${t.c.ink}; color: ${t.c.onInk}; }
+  strong { display: block; padding-right: 30px; font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
+  small { display: block; margin-top: 3px; font-size: 11.5px; color: ${t.c.muted}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li.latest small { color: color-mix(in srgb, ${t.c.onInk} 62%, transparent); }
+  .tag { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 11px; font-weight: 600; }
+  .tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: ${t.c.accent}; }
+  button { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: ${t.radius.pill}; border: 0; background: transparent; color: inherit; opacity: 0.5; transition: opacity 0.2s, background 0.2s; }
+  button:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+  button:disabled { opacity: 0.25; }
 `
 const Steps = styled.ol`
   margin: 0;
@@ -43,10 +45,11 @@ const Steps = styled.ol`
   list-style: none;
   counter-reset: step;
   display: grid;
-  gap: 10px;
-  li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; gap: 10px; font-size: 13px; line-height: 1.45; color: ${t.color.muted}; }
-  li::before { content: counter(step); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: ${t.color.primarySoft}; color: ${t.color.primaryText}; font-weight: 700; font-size: 12px; }
-  b { color: ${t.color.text}; }
+  gap: 14px;
+  li { counter-increment: step; display: grid; grid-template-columns: 30px 1fr; gap: 12px; align-items: start; font-size: 13.5px; line-height: 1.5; color: ${t.c.muted}; }
+  li::before { content: counter(step); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: ${t.c.sunken}; color: ${t.c.text}; font-weight: 600; font-size: 12.5px; }
+  li span { padding-top: 5px; }
+  b { color: ${t.c.text}; font-weight: 600; }
 `
 const Submit = styled.div`
   display: flex;
@@ -55,7 +58,7 @@ const Submit = styled.div`
   gap: 12px;
   flex-wrap: wrap;
   width: 100%;
-  span { font-size: 12.5px; }
+  span { font-size: 12.5px; color: ${t.c.muted}; }
   ${MOBILE} { button { width: 100%; } }
 `
 const describeParsed = (p: ParsedFile) =>
@@ -129,26 +132,26 @@ export function SourcesPage() {
   }
 
   return (
-    <MainScreenTemplate
-      fit
+    <PageTemplate
+      eyebrow="Configuração"
       title="Dados e fontes"
-      info="Envie a Produção por Poço da ANP ao servidor do Ruma e escolha de qual operadora é a fila."
+      subtitle="Envie a Produção por Poço da ANP ao servidor da Ruma e escolha de qual operadora é a fila."
       onRefresh={reload}
       updatedAt={loadedAt}
       status={status}
       error={error}
-      actions={<ActionButton icon="external" onClick={() => window.open(ANP_CDP_URL, '_blank', 'noopener')}>Abrir consulta da ANP</ActionButton>}
+      actions={<Button icon="external" onClick={() => window.open(ANP_CDP_URL, '_blank', 'noopener')}>Abrir consulta da ANP</Button>}
     >
-      <Split $cols="minmax(0, 1.5fr) minmax(320px, 1fr)">
-        <ScrollColumn>
+      <Bento $cols="minmax(0, 1.5fr) minmax(320px, 1fr)">
+        <Stack>
         <Card
+          icon="upload"
           title="Importar exportação da ANP"
           info="Um arquivo por mês, do jeito que sai do botão “Exportar p/ csv”. Pode anexar vários de uma vez."
-         
           footer={
             <Submit>
               <span>{picked.length ? `${picked.length} ${picked.length === 1 ? 'arquivo pronto' : 'arquivos prontos'}` : 'Meses repetidos substituem os que já estão no servidor.'}</span>
-              <ActionButton variant="primary" icon="upload" disabled={busy || !picked.length} onClick={submit}>{busy ? 'Enviando…' : 'Enviar ao servidor'}</ActionButton>
+              <Button variant="solid" icon="upload" disabled={busy || !picked.length} onClick={submit}>{busy ? 'Enviando…' : 'Enviar ao servidor'}</Button>
             </Submit>
           }
         >
@@ -184,16 +187,16 @@ export function SourcesPage() {
                   <small title={m.sourceFile}>{m.sourceFile}</small>
                   {m.period === latest && <span className="tag">Mês da fila</span>}
                   <button type="button" aria-label={'Remover ' + monthLabel(m.period)} disabled={!!removing} onClick={() => remove(m.period)}>
-                    <Icon name="trash" size={15} className="" />
+                    <Icon name="trash" size={15} />
                   </button>
                 </li>
               ))}
             </Months>
           )}
         </Card>
-        </ScrollColumn>
-        <ScrollColumn>
-          <Card title="Sua operadora" info="A fila mostra os poços dela; as outras viram poços parecidos de comparação. A escolha fica salva neste navegador.">
+        </Stack>
+        <Stack>
+          <Card icon="operator" title="Sua operadora" info="A fila mostra os poços dela; as outras viram poços parecidos de comparação. A escolha fica salva neste navegador.">
             {hasData ? (
               <Fields>
                 <SelectField
@@ -221,7 +224,7 @@ export function SourcesPage() {
               </Steps>
             )}
           </Card>
-          <Card title="Como baixar da ANP">
+          <Card tone="sunken" title="Como baixar da ANP">
             <Steps>
               <li><span>Abra a <b>Consulta Produção por Poço</b> no painel de dados da ANP.</span></li>
               <li><span>Filtre o <b>ambiente Terra</b> e o <b>período</b> desejado.</span></li>
@@ -229,9 +232,9 @@ export function SourcesPage() {
               <li><span>Repita para os meses anteriores. A ANP publica com cerca de <b>2 meses de atraso</b>.</span></li>
             </Steps>
           </Card>
-        </ScrollColumn>
-      </Split>
+        </Stack>
+      </Bento>
 
-    </MainScreenTemplate>
+    </PageTemplate>
   )
 }

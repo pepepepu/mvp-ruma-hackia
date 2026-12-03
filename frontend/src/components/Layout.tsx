@@ -1,60 +1,50 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import styled from 'styled-components'
-import logo from '../assets/ruma.png'
-import { Sidebar } from './sidebar/Sidebar'
-import { Icon } from './Icon'
-import { FloatingDock } from './floating'
-import { DataStatus } from './status/DataStatus'
-import { MOBILE, SIDEBAR, WIDTH_VAR } from './sidebar/tokens'
-import { useSidebar } from './sidebar/useSidebar'
+import { MOBILE } from '../theme/tokens'
+import { FloatingDock, HelpFab, useHelpChat, type DockPanel } from './floating'
+import { TopBar } from './shell/TopBar'
 
-const Main = styled.main`
-  margin-left: var(${WIDTH_VAR}, ${SIDEBAR.expanded}px);
-  ${MOBILE} { margin-left: 0; }
+const Main = styled.main<{ $full: boolean }>`
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 26px 32px 64px;
+  ${MOBILE} { padding: 14px 16px 48px; }
+  ${(p) => p.$full && 'max-width: none; padding: 0 !important;'}
 `
-const MobileBar = styled.div`
-  display: none;
-  ${MOBILE} {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 56px;
-    padding: 0 14px;
-    background: #171e20;
-    button { display: grid; place-items: center; padding: 6px; border: 0; background: none; color: #fff; }
-    img { height: 22px; }
-    .status { margin-left: auto; min-width: 0; display: flex; }
-  }
-`
+/** Telas em tela cheia (o mapa): o topo flutua por cima do conteúdo. */
+const FULL = new Set(['/mapa'])
+
 export function Layout() {
-  const { collapsed, toggleCollapsed, mobileOpen, setMobileOpen, isMobile } = useSidebar()
   const { pathname } = useLocation()
+  const [panel, setPanel] = useState<DockPanel | null>(null)
+  const chat = useHelpChat()
 
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [pathname])
 
+  // Atalho "?" abre/fecha a ajuda, exceto enquanto se digita em algum campo.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey) return
+      const el = e.target as HTMLElement
+      if (el.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      e.preventDefault()
+      setPanel((p) => (p === 'help' ? null : 'help'))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   return (
     <>
-      <Sidebar collapsed={collapsed} isMobile={isMobile} onToggleCollapsed={toggleCollapsed} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
-      <Main>
-        <MobileBar className="mobileBar">
-          <button type="button" aria-label="Abrir menu" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}>
-            <Icon name="menu" size={22} className="" />
-          </button>
-          <img src={logo} alt="Ruma" />
-          {isMobile && <span className="status"><DataStatus placement="inline" /></span>}
-        </MobileBar>
-        {!isMobile && <DataStatus />}
-        <div id="screen">
-          <Outlet />
-        </div>
+      <TopBar panel={panel} onPanel={setPanel} overlay={FULL.has(pathname)} />
+      <Main id="screen" $full={FULL.has(pathname)}>
+        <Outlet />
       </Main>
-      <FloatingDock />
+      <FloatingDock shown={panel} onChange={setPanel} chat={chat} />
+      <HelpFab open={panel === 'help'} onToggle={() => setPanel((p) => (p === 'help' ? null : 'help'))} />
     </>
   )
 }

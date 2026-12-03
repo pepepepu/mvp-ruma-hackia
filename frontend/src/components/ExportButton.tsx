@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { errorMessage } from '../api/client'
 import { exportQueueUrl } from '../api/ruma'
 import { useRuma } from '../state/useRuma'
-import { ActionButton } from './screen'
 import { useToast } from './toast'
+import { Button, type ButtonVariant } from './ui'
 
 /** Baixa a fila completa em CSV, gerada pelo servidor (GET /api/v1/queue/export.csv). */
-export function ExportButton({ label = 'Exportar CSV' }: { label?: string }) {
+export function ExportButton({ label = 'Exportar CSV', variant = 'outline' }: { label?: string; variant?: ButtonVariant }) {
   const { settings, summary } = useRuma()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
@@ -23,7 +23,7 @@ export function ExportButton({ label = 'Exportar CSV' }: { label?: string }) {
       a.download = name
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 2000)
-      toast.success('Fila exportada', `${summary?.totals.wells ?? 0} poços no formato da ANP, com as colunas do Ruma no final.`)
+      toast.success('Fila exportada', `${summary?.totals.wells ?? 0} poços no formato da ANP, com as colunas da Ruma no final.`)
     } catch (err) {
       toast.error('Não foi possível exportar a fila', errorMessage(err))
     } finally {
@@ -32,8 +32,8 @@ export function ExportButton({ label = 'Exportar CSV' }: { label?: string }) {
   }
 
   return (
-    <ActionButton icon="export" onClick={download} disabled={busy}>
+    <Button variant={variant} icon="export" onClick={download} disabled={busy}>
       {busy ? 'Exportando…' : label}
-    </ActionButton>
+    </Button>
   )
 }

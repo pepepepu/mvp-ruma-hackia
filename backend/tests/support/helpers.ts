@@ -1,5 +1,5 @@
 import type { AddressInfo } from 'node:net'
-import { createApp } from '../../src/app.ts'
+import { createApp, type AppOptions } from '../../src/app.ts'
 import { openDatabase, type Database } from '../../src/database/connection.ts'
 import { silentLogger } from '../../src/shared/logger.ts'
 
@@ -40,8 +40,8 @@ export interface TestResponse {
 }
 
 /** Sobe o app numa porta livre e devolve funções para chamar a API. */
-export async function startApp(db: Database) {
-  const server = createApp({ db, logger: silentLogger }).listen(0)
+export async function startApp(db: Database, options: Omit<AppOptions, 'db'> = {}) {
+  const server = createApp({ db, logger: silentLogger, ...options }).listen(0)
   await new Promise<void>((resolve) => server.once('listening', () => resolve()))
   const { port } = server.address() as AddressInfo
 
@@ -58,7 +58,9 @@ export async function startApp(db: Database) {
 
   return {
     request,
+    port,
     get: (path: string) => request('GET', path),
+    post: (path: string, json: unknown) => request('POST', path, { json }),
     put: (path: string, json: unknown) => request('PUT', path, { json }),
     del: (path: string) => request('DELETE', path),
     upload: (path: string, raw: Uint8Array) => request('POST', path, { raw }),

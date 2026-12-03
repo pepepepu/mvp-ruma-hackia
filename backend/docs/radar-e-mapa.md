@@ -22,7 +22,7 @@ A área sob a curva ROC foi 0,69, e o radar já apontava 24% dos poços que entr
 
 ## Mapa do risco
 
-As coordenadas vêm da **Tabela de Poços Perfurados** da ANP (CDP → Consulta de poços → Exportar p/ csv), colunas `LATITUDE_BASE_DD` e `LONGITUDE_BASE_DD`. O arquivo pode ficar em `dadosPublicosPocos/` (a carga reconhece pelo cabeçalho e não o confunde com a produção) ou ser enviado pela própria tela do mapa (`POST /api/v1/locations`). O nome do poço é comparado sem traços nem zeros à esquerda (`1-ABV-1D-RN` = `1ABV 0001D RN`). Poço sem coordenada vai para o centro do seu campo; se o campo não tiver nenhuma, fica fora do mapa.
+As coordenadas vêm da **Tabela de Poços Perfurados** da ANP (CDP → Consulta de poços → Exportar p/ csv), colunas `LATITUDE_BASE_DD` e `LONGITUDE_BASE_DD`. O arquivo pode ficar em `dadosPublicosPocos/` (a carga reconhece pelo cabeçalho e não o confunde com a produção) ou ser enviado pela própria tela do mapa (`POST /api/v1/locations`). A tabela inteira fica em `well_registry` (situação, formação, profundidade, campo, operadora), que também alimenta os [Poços parados](regras-de-negocio.md#11-poços-parados). O nome do poço é comparado sem traços nem zeros à esquerda (`1-ABV-1D-RN` = `1ABV 0001D RN`). Poço sem coordenada vai para o centro do seu campo; se o campo não tiver nenhuma, fica fora do mapa.
 
 ## Rotas
 

@@ -36,6 +36,10 @@ Em desenvolvimento, o Vite repassa toda chamada `/api` para `http://localhost:33
 | Visita marcada, visitado, descartado | `PUT` e `DELETE /api/v1/decisions/{id}`, compartilhadas pela equipe |
 | Meses, importação e remoção | `GET /api/v1/periods`, `POST /api/v1/imports`, `DELETE /api/v1/periods/{mês}` |
 | Parâmetros (limites, preço do barril, destaques das telas, textos da ajuda) | `GET`, `PUT /api/v1/parameters` e `POST /api/v1/parameters/simulate` |
+| Poços parados: lista, detalhe e áreas | `GET /api/v1/idle` (paginado), `GET /api/v1/idle/wells/{id}`, `GET /api/v1/idle/areas` |
+| Avaliar reativação, reativação proposta, descartado (poços parados) | `PUT` e `DELETE /api/v1/idle/decisions/{id}` |
+| Dossiê de reativação (poço ou área) | `POST /api/v1/idle/dossier`, em streaming (SSE) |
+| Selo "Parado" na fila | `GET /api/v1/idle/ids` |
 | Exportar CSV | `GET /api/v1/queue/export.csv` |
 | Operadora e campo escolhidos | Só neste navegador (IndexedDB) |
 
@@ -63,17 +67,18 @@ src/
     fixtures/    amostra real da ANP usada nos testes
   state/       RumaProvider: operadora escolhida, resumo da fila, poço selecionado, decisões
   components/
-    sidebar/     Sidebar retrátil (styled-components + GSAP)
-    cards/       Card, StatCard, ChartCard, TableCard, DataTable (paginação local ou no servidor)
-    screen/      MainScreenTemplate, ActionButton, estados de vazio, carregamento e erro
+    shell/       TopBar: marca, abas em pill, escopo (operadora/campo), busca de poço, ajustes (engrenagem)
+    ui/          Button, Tag/StatusTag, Card, IconTile, Kpi/KpiColumns, CountUp, Segmented, ListRow (acordeão),
+                 Popover, Modal, InfoTip, DataTable, TableCard e células (WellCell, Rank, Money, Flag)
+    screen/      PageTemplate (título com SplitText e entrada dos cards), Bento/Stack, estados de vazio, carregamento e erro
     forms/       TextField, SelectField, FileDropzone (vários arquivos, arrastar ou colar)
-    viz/         TrendChart, Sparkline, Ring, Meter, BarList, MetricTile, ReasonList
+    viz/         StemChart (hastes com tooltip), TickBar, Sparkline, Ring, Meter, BarList, ReasonList, Legend
     toast/       ToastProvider + useToast: avisos no canto superior direito
-    floating/    botões flutuantes: cálculo da fila e ajuda
-    status/      DataStatus: operadora e mês ativos, fixo no topo direito
-    FieldCard, QueuePanel, WellDetail, ExportButton, ReportButton
-  pages/       uma página por item do menu, todas com o MainScreenTemplate
-  theme/       paletas clara e escura, tokens, modo noite
+    floating/    painéis de cálculo da fila e ajuda, abertos pelo topo
+    QueuePanel, WellDetail, ExportButton, ReportButton
+  motion/      GSAP registrado uma vez (useGSAP, SplitText) e prefersReducedMotion
+  pages/       uma página por aba, todas com o PageTemplate
+  theme/       paletas clara e escura, tokens em variáveis CSS, cor de destaque trocável, modo noite
 ```
 
 ### Paginação e filtros
@@ -82,9 +87,9 @@ As tabelas grandes (fila, poços, intervenções, vizinhos) pedem ao servidor s�
 
 ## Tela de Parâmetros
 
-Em **Análise → Parâmetros**, a equipe ajusta os parâmetros da fila. A tela é montada a partir das definições que a API devolve (`definitions`), então um parâmetro novo no backend aparece aqui sem mudar o frontend.
+Na engrenagem do topo, em **Parâmetros da fila**, a equipe ajusta os parâmetros da fila. A tela é montada a partir das definições que a API devolve (`definitions`), então um parâmetro novo no backend aparece aqui sem mudar o frontend.
 
-- **Quem vai para a investigação** e **Valor da perda** ficam abertos; **Avançado** (cálculo e destaques das telas) fica recolhido.
+- As seções (Investigação, Valor em R$, Cálculo, Destaques) ficam numa coluna de abas; cada aba mostra quantas alterações ainda não foram salvas.
 - Enquanto você digita, a coluna da direita mostra quantos poços da operadora escolhida mudariam de situação e quanto muda a perda (simulação no servidor, sem salvar).
 - "Restaurar padrões" e "usar padrão" só preenchem o formulário; nada muda até clicar em **Salvar**.
 - Ao salvar, a fila é recalculada para toda a equipe, e as telas, os textos da ajuda e o painel "Como a fila é calculada" passam a mostrar os novos valores.

@@ -5,8 +5,8 @@ import App from './App'
 import { ToastProvider } from './components/toast'
 import { RumaProvider } from './state/RumaContext'
 import '@fontsource-variable/plus-jakarta-sans'
-import './styles/global.css'
 import { GlobalTheme } from './theme/GlobalTheme'
+import './theme/useTheme'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

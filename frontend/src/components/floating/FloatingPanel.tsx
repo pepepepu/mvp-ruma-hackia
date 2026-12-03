@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import { theme as t } from '../../theme/tokens'
-import { Icon, type IconName } from '../Icon'
+import { t } from '../../theme/tokens'
+import { type IconName } from '../Icon'
+import { Button, IconTile } from '../ui'
 
 export interface FloatingPanelProps {
   icon: IconName
@@ -14,32 +15,15 @@ export interface FloatingPanelProps {
 }
 
 const Head = styled.header`
-  position: relative;
-  isolation: isolate;
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 18px 16px 18px 18px;
-  color: #fff;
-  background: linear-gradient(135deg, ${t.color.hero} 0%, color-mix(in srgb, ${t.color.primary} 75%, ${t.color.hero}) 100%);
-  overflow: hidden;
-  &::after {
-    content: '';
-    position: absolute;
-    z-index: -1;
-    right: -40px;
-    top: -60px;
-    width: 180px;
-    height: 180px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(143, 214, 202, 0.35), transparent 70%);
-  }
-  .badge { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.18); flex: none; }
+  gap: 14px;
+  padding: 20px 18px 16px 20px;
+  border-bottom: 1px solid ${t.c.lineSoft};
   .text { flex: 1; min-width: 0; }
-  h2 { margin: 0; font-size: 16.5px; letter-spacing: -0.02em; }
-  p { margin: 2px 0 0; font-size: 12.5px; color: ${t.color.heroText}; }
-  button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 10px; border: 0; background: transparent; color: #fff; opacity: 0.8; }
-  button:hover { opacity: 1; background: rgba(255, 255, 255, 0.12); }
+  h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.03em; }
+  p { margin-top: 2px; font-size: 12.5px; color: ${t.c.muted}; }
 `
 const Body = styled.div`
   flex: 1;
@@ -48,20 +32,20 @@ const Body = styled.div`
   overscroll-behavior: contain;
 `
 const Foot = styled.footer`
+  flex: none;
   padding: 12px 14px 14px;
-  border-top: 1px solid ${t.color.borderSoft};
-  background: ${t.color.surface};
+  border-top: 1px solid ${t.c.lineSoft};
 `
 export function FloatingPanel({ icon, title, subtitle, onClose, footer, children, titleId }: FloatingPanelProps) {
   return (
     <>
       <Head>
-        <span className="badge"><Icon name={icon} size={22} weight="duotone" className="" /></span>
+        <IconTile icon={icon} tone="ink" size={42} round />
         <div className="text">
           <h2 id={titleId}>{title}</h2>
           {subtitle && <p>{subtitle}</p>}
         </div>
-        <button type="button" aria-label="Fechar" onClick={onClose}><Icon name="close" size={18} className="" /></button>
+        <Button variant="soft" icon="close" aria-label="Fechar" onClick={onClose} size="sm" />
       </Head>
       <Body data-panel-body>{children}</Body>
       {footer && <Foot>{footer}</Foot>}

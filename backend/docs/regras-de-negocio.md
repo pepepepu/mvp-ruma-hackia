@@ -46,6 +46,10 @@ A única coisa que fica no navegador é a escolha da operadora e do campo de cad
 | **Curva de declínio** | Exponencial q(t) = qi × fator^t ajustada no histórico do poço; dá a vazão esperada (RN-53). |
 | **Poço parecido** | Outra operadora, mesma bacia, produzindo no mês ou no anterior, com vazão base entre metade e o dobro da do poço (RN-51). |
 | **R$ em risco** | Perda do mês em reais: vazão abaixo da curva mais horas paradas além do normal dos parecidos. Ordena a fila (RN-55). |
+| **Poço parado** | Poço que já produziu no banco e está há `idleMonths` meses ou mais sem petróleo (RN-80). Aparece em **Poços parados**. |
+| **Vizinho** (de um poço parado) | Poço produzindo no último mês, no mesmo campo ou dentro do raio, com profundidade parecida, de qualquer operadora (RN-82). Não é o mesmo que poço parecido. |
+| **Razão de retorno** | Vazão quando o poço volta a produzir ÷ vazão antes de parar. É o que o modelo dos poços parados estima (RN-84). |
+| **Tabela de Poços da ANP** | Cadastro de todos os poços perfurados (CDP → Consulta de poços), com situação, coordenadas, profundidade e formação. Fonte das coordenadas do mapa e do cadastro dos poços parados. |
 | **Carga** ou **seed** | Leitura dos CSVs da pasta `dadosPublicosPocos/` para dentro do banco. |
 
 ---
@@ -375,6 +379,7 @@ Um valor inválido é recusado inteiro (400), e nada é gravado.
 - **Valor da perda:** muda só os valores em R$. Como todos os poços são multiplicados pelo mesmo preço e pelos mesmos dias, **a ordem da fila e as situações não mudam**.
 - **Avançado · cálculo:** muda a curva de declínio, quem é poço parecido, a meta de operação e os motivos.
 - **Avançado · destaques nas telas:** muda só cores na interface (nada no cálculo).
+- **Poços parados:** muda só a tela Poços parados (quem é parado, quem é vizinho, o desconto sem histórico). A fila de investigação não muda.
 
 ### Todos os parâmetros
 
@@ -418,6 +423,17 @@ Um valor inválido é recusado inteiro (400), e nada é gravado.
 | Operação mínima para medir a vazão | `rateMinUptime` | 25 % | 1 a 100 | Meses com operação abaixo disso ficam fora da curva e não geram desvio de vazão. |
 | Declínio mensal para o motivo "curva" | `trendAlert` | 3 % | 0,1 a 50 | Curva com queda a partir deste percentual ao mês aparece como motivo. Não muda a situação. |
 
+#### Poços parados
+
+| Parâmetro | Chave | Padrão | Faixa aceita | O que faz |
+|---|---|---|---|---|
+| Meses sem produzir para contar como parado | `idleMonths` | 2 meses | 1 a 11 (inteiro) | Poço que já produziu e está há pelo menos este tanto de meses seguidos sem petróleo entra em Poços parados (RN-80). |
+| Raio do vizinho | `idleRadiusKm` | 3 km | 0,5 a 10 | Vizinho está no mesmo campo ou a até esta distância (RN-82). |
+| Faixa de profundidade do vizinho | `idleDepthBand` | 30 % | 5 a 100 | Vizinho tem profundidade até este percentual acima ou abaixo da do poço parado (RN-82). |
+| Desconto da estimativa sem histórico | `idleRegistryDiscount` | 50 % | 0 a 90 | Desconto sobre a vazão dos vizinhos na camada "só cadastro" (RN-87). |
+
+Também usam `minPeers` (mínimo de vizinhos para confiança alta e para a camada "só cadastro"), `rateMinUptime` (mês válido para medir a vazão) e `barrelPrice` (receita por ano).
+
 #### Avançado · destaques nas telas
 
 | Parâmetro | Chave | Padrão | Faixa aceita | O que faz |
@@ -425,4 +441,62 @@ Um valor inválido é recusado inteiro (400), e nada é gravado.
 | Barra de operação em destaque abaixo de | `uptimeBarLow` | 75 % | 1 a 100 | Na fila e no detalhe do poço, o tempo de operação fica âmbar abaixo deste percentual do mês. |
 | Campo em destaque abaixo de | `fieldHealthyLow` | 80 % | 1 a 100 | No cartão do campo, o anel "sem alerta" fica âmbar quando menos que este percentual dos poços está em "Pode esperar". |
 | Variação abaixo dos parecidos em destaque | `variationGap` | 5 pontos | 0 a 100 | No detalhe do poço, a "Variação no mês" fica âmbar quando o poço variou este tanto de pontos abaixo dos vizinhos. |
+
+---
+
+## 11. Poços parados
+
+*Código: `src/modules/idle/` (`idle.engine.ts` são funções puras; `idle.model.ts`, o modelo; `idle.service.ts`, cache e consultas; `idle.dossier.ts`, o dossiê). Tela: **Inteligência → Poços parados**. API: `/api/v1/idle`. Testes: `tests/idle.ts`.*
+
+Caça a poços parados com potencial: poços fechados cujos vizinhos de características parecidas continuam produzindo, com o potencial de reativação estimado. Serve à operadora (o que reativar primeiro) e a quem avalia a compra de um campo (o potencial que não aparece na produção atual).
+
+**RN-80. Quem é parado.** Na camada **"com histórico"**, entra o poço que produziu petróleo em algum mês do banco e está há `idleMonths` (padrão 2) meses de calendário ou mais sem petróleo, contados do último mês com produção até o mês mais recente do banco. Um mês só sem produção costuma ser intervenção rápida e não conta. Poço que entregou gás no mês mais recente está produzindo e não entra.
+
+**RN-81. O cadastro tira da caça.** Se o poço está na Tabela de Poços da ANP com situação arrasado, abandonado permanentemente, aguardando abandono definitivo, abandonado por logística exploratória, devolvido, injetando, produzindo e injetando, captação ou descarte de água, ou se é poço seco ou de injeção, ele não entra. Poço que não está na tabela entra, com a confiança rebaixada (RN-85).
+
+**RN-82. Vizinho.** É vizinho de um poço parado o poço que:
+
+| Condição | Por quê |
+|---|---|
+| produziu petróleo no mês mais recente do banco | é a prova de que o reservatório em volta continua entregando |
+| está no **mesmo campo** ou a até `idleRadiusKm` (padrão 3 km) | proximidade; poço sem coordenada só vale pelo campo |
+| tem profundidade até `idleDepthBand` (padrão 30%) acima ou abaixo | mesma zona produtora; sem profundidade de um dos dois, o filtro não se aplica |
+| é de **qualquer operadora, inclusive a mesma** | aqui o vizinho da mesma operadora é a melhor referência |
+
+A **formação geológica** não é filtro: só 14% dos poços fechados a têm preenchida. Vizinho da mesma formação vem primeiro na lista e aumenta a confiança. Valem os 20 vizinhos mais parecidos: mesma formação primeiro, depois do mais perto ao mais longe. Coordenadas, profundidade (`PROFUNDIDADE_SONDADOR_M`; na falta, medida ou vertical) e formação (`GEOLOGIA_FORMACAO_FINAL`) vêm da Tabela de Poços da ANP.
+
+**RN-83. Vazão antes de parar** é a vazão por dia produzido do último mês válido (operou pelo menos `rateMinUptime`) até 2 meses antes da parada. Sem mês válido recente, vale a maior média do mês corrido entre os meses com produção até 2 meses antes da parada, **sem normalizar pelas horas**: um teste de 4 horas com 1,1 bbl/dia viraria 200 bbl por dia produzido. Um mês válido mais antigo só serve de teto, porque o poço pode ter caído muito desde então (196 bbl/d em nov e 2 a 4 bbl/d nos meses antes de parar). Nesse caso a confiança cai um nível.
+
+**RN-84. Estimativa: modelo ou referência, quem errar menos.**
+
+- **O que se estima:** a razão de retorno, log(vazão na volta ÷ vazão antes de parar). A vazão provável é a vazão antes de parar × a razão estimada.
+- **Base de treino:** os casos reais do banco de poço que ficou `idleMonths` meses ou mais parado e voltou a produzir, com vazão de antes medida em mês válido (RN-83). A vazão na volta é a do mês da volta ou, se ele operou pouco demais, a do mês seguinte.
+- **Modelo:** regressão pela mediana com regularização (mínimos quadrados reponderados, `src/modules/idle/idle.model.ts`, sem dependências), com 11 sinais: meses parado, vazão antes, tendência da vazão, BSW e sua subida, operação no último mês e sua queda, variação dos vizinhos no período, vazão dos vizinhos frente à do poço, número de vizinhos e meses produzidos. A mediana, e não a média, porque a razão tem caudas longas.
+- **Referência:** a mediana das razões de retorno da base ("o poço típico volta com X% da vazão de antes").
+- **Teste:** treina com as voltas até 3 meses antes do fim do banco e confere nas voltas dos últimos 3 meses. Quem tiver o menor erro típico (mediana do erro) estima. A tela mostra os dois erros e avisa quando a referência ganhou. Com menos de 30 casos de treino ou 20 de teste, usa a referência.
+- **Faixa:** pessimista e otimista são a provável × os percentis 20 e 80 dos erros fora da amostra (validação cruzada em 5 partes para o modelo; os próprios casos para a referência). Espera-se que cerca de 6 em cada 10 voltas caiam dentro dela.
+- **Receita por ano** = vazão × 365 × fração do tempo operando × `barrelPrice`. A vazão é por dia produzido; a fração é a média do tempo operado pelos poços produzindo no mês de referência (89% em out/2026), porque nenhum poço opera o ano inteiro sem parar. O custo da intervenção não entra: o Ruma não tem esse dado.
+
+*Com os dados de nov/2025 a out/2026: 332 casos (207 de treino, 125 de teste). O modelo errou 44% e a referência 39%, então **a referência estima**: na mediana, o poço volta com 99% da vazão de antes. A faixa vai de 0,65× a 2,12× a provável e acertou 61% das voltas do teste. Nos testes de desenvolvimento, mínimos quadrados comuns erraram mais que a regressão pela mediana, porque a média se deixa puxar pelas voltas extremas. Com mais meses no banco, o modelo é treinado e testado de novo a cada importação e passa a estimar se ganhar.*
+
+**RN-85. Confiança e ordem.** Na camada "com histórico", a confiança começa **alta** com pelo menos `minPeers` vizinhos medidos, **média** com 1 ou 2 e **baixa** sem nenhum. Sobe um nível com vizinho produzindo (vazão medida) na mesma formação. Desce um nível sem cadastro na ANP e outro com vazão de antes incerta (RN-83). A lista é ordenada pela receita provável × peso da confiança (alta 1, média 0,75, baixa 0,5).
+
+**RN-86. Sinais da parada são hipóteses.** A partir dos meses antes da parada, o Ruma aponta: água subindo (BSW 5 pontos acima de 2 a 4 meses antes) ou muita água (BSW ≥ 90%); horas caindo (operação ≤ 50% ou queda de 20 pontos); vazão caindo (15% ou mais em poucos meses); parada coletiva (3 ou mais poços da mesma operadora e campo pararam no mesmo mês, o que sugere causa de superfície); histórico curto. Todos são apresentados como hipótese a confirmar em campo, nunca como diagnóstico.
+
+**RN-87. Camada "só cadastro".** Poço com situação fechado, abandonado temporariamente (com ou sem monitoramento), parado aguardando intervenção ou em intervenção na Tabela de Poços da ANP, em terra, reclassificado como produtor de petróleo, com campo informado, e **sem produção em nenhum mês do banco**. A estimativa é a vazão dos vizinhos de 25% a 75% (pessimista, provável, otimista) × (1 − `idleRegistryDiscount`), e só existe com pelo menos `minPeers` vizinhos medidos. A confiança é sempre baixa. Essa camada fica numa aba separada e fora do ranking principal e da soma do potencial.
+
+*Em out/2026: 520 poços na camada "com histórico" e 5.368 na "só cadastro", somando todas as operadoras.*
+
+**RN-88. Decisões dos poços parados** ficam na mesma tabela das decisões da fila, com `kind = 'idle'`, e são independentes delas (um poço pode estar "Visita marcada" na fila e "Avaliar reativação" aqui).
+
+```text
+(sem decisão) ──► Avaliar reativação ──► Reativação proposta
+(sem decisão) ──► Reativação proposta
+(sem decisão) ──► Descartado (motivo obrigatório)
+qualquer decisão ──► (reabrir) ──► sem decisão
+```
+
+O poço precisa existir na produção ou na Tabela de Poços. Descartados somem da lista e das somas, mas podem ser vistos pelo filtro "Descartados".
+
+**RN-89. Dossiê de reativação.** Para um poço ou para um escopo (operadora, campo ou bacia), o backend monta os fatos: números calculados, vizinhos, sinais (como hipóteses), origem da estimativa e erro medido. Com IA configurada (`LLM_*`), o LLM redige o texto a partir só desses fatos, em tom **operacional** no modo "Minha operadora" (o que checar antes da intervenção) ou **de negócio** no modo "Por campo ou bacia" (potencial escondido, argumento na negociação). Sem IA, ou se o provedor falhar, sai um texto padrão com os mesmos números. O texto fica em cache pelo hash dos fatos. No dossiê do escopo, a soma do potencial é só da camada "com histórico"; a "só cadastro" vem à parte. Na fila, o poço que também está em Poços parados ganha o selo "Parado", com link para a outra lista.
 
